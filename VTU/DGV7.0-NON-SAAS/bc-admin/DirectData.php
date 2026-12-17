@@ -2,6 +2,9 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-admin-config.php");
+    if (is_file(__DIR__ . "/../func/bc-promo-ads.php")) {
+        include_once(__DIR__ . "/../func/bc-promo-ads.php");
+    }
 
     if(isset($_GET["action"]) && isset($_GET["product_id"]) && isset($_GET["val_1"]) && isset($_GET["api_id"])){
         $action = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["action"])));
@@ -500,11 +503,12 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
                                                 $status_badge = ($product_smart_details['status'] == 1) ? '<span class="badge bg-success bg-opacity-10 text-success rounded-pill px-2">Active</span>' : '<span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-2">Inactive</span>';
 
                                                 $package_display_name = !empty($product_smart_details["val_4"]) ? $product_smart_details["val_4"] : strtoupper(str_replace(["_","-"]," ",$product_smart_details["val_1"]));
+                                                $promo_admin_badge = function_exists('bc_promo_render_admin_plan_badge') ? bc_promo_render_admin_plan_badge($connection_server, (int)$get_logged_admin_details["id"], 'dd-data', (string)$products, (string)$product_smart_details["val_1"], (int)$product_smart_details["api_id"]) : '';
                                                 echo '
                                                 <tr>
                                                     <td class="fw-bold">
                                                         <div class="small text-muted text-uppercase" style="font-size:0.65rem">'.strtoupper($products).'</div>
-                                                        <span class="package-name-text">'.$package_display_name.'</span>
+                                                        <span class="package-name-text">'.$package_display_name.'</span>'.$promo_admin_badge.'
                                                         <input name="api-id[]" type="hidden" value="'.$product_smart_details["api_id"].'"/>
                                                         <input name="product-id[]" type="hidden" value="'.$product_smart_details["product_id"].'"/>
                                                         <input name="product-code-1[]" type="hidden" value="'.$product_smart_details["val_1"].'"/>

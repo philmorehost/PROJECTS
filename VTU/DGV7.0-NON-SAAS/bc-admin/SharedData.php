@@ -2,6 +2,9 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-admin-config.php");
+    if (is_file(__DIR__ . "/../func/bc-promo-ads.php")) {
+        include_once(__DIR__ . "/../func/bc-promo-ads.php");
+    }
 
     if(isset($_GET["action"]) && isset($_GET["product_id"]) && isset($_GET["val_1"]) && isset($_GET["api_id"])){
         $action = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["action"])));
@@ -102,21 +105,13 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         exit();
     }
 
-    if(isset($_POST["install-product"])){
-        $products_array = array("mtn", "airtel", "glo", "9mobile");
-        // NOTE: these values become `val_1`, looked up verbatim by api-gateway files (see the
-        // SAAS edition's func/api-gateway/shared-data-hdkdata-com.php for the pattern) — keep
-        // them as plain size labels with no "_Nday(s)" suffix. Validity days are tracked
-        // separately in val_3 ("Days" column in the pricing table below).
-        $product_varieties = array(
-            "mtn" => array("1gb","2.5gb"),
-            "airtel" => array("500mb","1gb"),
-            "glo" => array("1gb","3gb","5gb"),
-            "9mobile" => array()
-        );
-        $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
-        install_product($connection_server, $get_logged_admin_details, "shared-data", "sas_shared_data_status", $products_array, $product_varieties, $account_level_table_name_arrays);
-    }
+    $shared_product_varieties = array(
+        "mtn" => array("1gb","2.5gb"),
+        "airtel" => array("500mb","1gb"),
+        "glo" => array("1gb","3gb","5gb"),
+        "9mobile" => array()
+    );
+    bc_data_admin_handle_requests($connection_server, $get_logged_admin_details, "shared-data", "sas_shared_data_status", $shared_product_varieties, "SharedData.php");
 
     if(isset($_POST["update-price"])){
         $api_id_array = $_POST["api-id"];
@@ -349,47 +344,7 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
             </div>
           </div>
 
-          <div class="card shadow-sm border-0 rounded-4">
-            <div class="card-header bg-white py-3 border-0">
-                <h5 class="card-title mb-0"><i class="bi bi-box-seam me-2 text-primary"></i>Product Installation</h5>
-            </div>
-            <div class="card-body p-4 text-center">
-              <div class="mb-4">
-                <button type="button" class="btn btn-info btn-sm w-100 mb-3 rounded-pill text-white fw-bold" onclick="tickProduct(this, 'all', 'api-product-name', 'install-product', 'png');">Select All Carriers</button>
-                <div class="d-flex flex-wrap justify-content-center gap-2">
-                    <img alt="Airtel" id="airtel-lg" src="/asset/airtel.png" onclick="tickProduct(this, 'airtel', 'api-product-name', 'install-product', 'png');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
-                    <img alt="MTN" id="mtn-lg" src="/asset/mtn.png" onclick="tickProduct(this, 'mtn', 'api-product-name', 'install-product', 'png');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
-                    <img alt="Glo" id="glo-lg" src="/asset/glo.png" onclick="tickProduct(this, 'glo', 'api-product-name', 'install-product', 'png');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
-                    <img alt="9mobile" id="9mobile-lg" src="/asset/9mobile.png" onclick="tickProduct(this, '9mobile', 'api-product-name', 'install-product', 'png');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
-                </div>
-              </div>
-              <form method="post" action="">
-                  <input id="api-product-name" name="product-name" type="text" hidden required/>
-                  <div class="mb-3">
-                    <label class="form-label small fw-bold text-muted text-uppercase">Assign to Gateway</label>
-                    <select name="api-id" class="form-select rounded-3" required>
-                        <?php
-                            $get_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_type='shared-data'");
-                            if(mysqli_num_rows($get_api_lists) >= 1){
-                                echo '<option value="" default hidden selected>Choose API</option>';
-                                while($api_details = mysqli_fetch_assoc($get_api_lists)) echo '<option value="'.$api_details["id"].'">'.strtoupper($api_details["api_base_url"]).'</option>';
-                            }
-                        ?>
-                    </select>
-                  </div>
-                  <div class="mb-4">
-                    <label class="form-label small fw-bold text-muted text-uppercase">Initial Status</label>
-                    <select name="item-status" class="form-select rounded-3" required>
-                        <option value="1">Enabled</option>
-                        <option value="0">Disabled</option>
-                    </select>
-                  </div>
-                  <button id="install-product" name="install-product" type="submit" class="btn btn-outline-primary w-100 rounded-3 fw-bold border-2" style="pointer-events: none; opacity: 0.6;">
-                      <i class="bi bi-cloud-download me-2"></i>Install Service
-                  </button>
-              </form>
-            </div>
-          </div>
+          <?php bc_data_admin_render_installation_card($connection_server, $get_logged_admin_details["id"], "shared-data"); ?>
         </div>
 
         <!-- Tables Column -->
@@ -459,10 +414,17 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                     </div>
 
                     <form method="post" action="">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <span id="selected-plans-count" class="badge bg-light text-dark border">0 selected</span>
+                            <button type="submit" id="delete-selected-plans-btn" name="delete-selected-plans" class="btn btn-sm btn-outline-danger rounded-pill px-3" disabled onclick="return confirmDeleteSelectedPlans();">
+                                <i class="bi bi-trash me-1"></i>Delete Selected
+                            </button>
+                        </div>
                         <div class="table-responsive">
                         <table class="table table-hover align-middle mb-0">
                             <thead class="bg-light">
                             <tr>
+                                <th style="width:36px;"><input type="checkbox" class="form-check-input" id="select-all-plans" title="Select All Plans"></th>
                                 <th>Package Name</th><th>Personal (₦)</th><th>Business (₦)</th><th>Days</th><th>Status</th><th class="text-end">Actions</th>
                             </tr>
                             </thead>
@@ -475,39 +437,61 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                                         if(empty($get_item_status_details) || empty($product_table)) continue;
 
                                         $product_smart_table = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$get_item_status_details["api_id"]."' && product_id='".$product_table["id"]."'");
-                                        $product_agent_table = mysqli_query($connection_server, "SELECT * FROM sas_agent_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$get_item_status_details["api_id"]."' && product_id='".$product_table["id"]."'");
                                         $product_api_table = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$get_item_status_details["api_id"]."' && product_id='".$product_table["id"]."'");
+                                        $api_rows_by_code = [];
+                                        if ($product_api_table) {
+                                            while ($api_r = mysqli_fetch_assoc($product_api_table)) {
+                                                $api_rows_by_code[$api_r["val_1"]] = $api_r;
+                                            }
+                                        }
 
-                                        if(mysqli_num_rows($product_smart_table) > 0){
-                                            while(($product_smart_details = mysqli_fetch_assoc($product_smart_table)) && ($product_agent_details = mysqli_fetch_assoc($product_agent_table)) && ($product_api_details = mysqli_fetch_assoc($product_api_table))){
+                                        if($product_smart_table && mysqli_num_rows($product_smart_table) > 0){
+                                            while($product_smart_details = mysqli_fetch_assoc($product_smart_table)){
+                                                $val_1_code = (string)$product_smart_details["val_1"];
+                                                $product_api_details = $api_rows_by_code[$val_1_code] ?? [
+                                                    "val_2" => $product_smart_details["val_2"],
+                                                    "val_3" => $product_smart_details["val_3"] ?? "30"
+                                                ];
                                                 $status_badge = ($product_smart_details['status'] == 1) ? '<span class="badge bg-success bg-opacity-10 text-success rounded-pill px-2">Active</span>' : '<span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-2">Inactive</span>';
-
-                                                $package_display_name = !empty($product_smart_details["val_4"]) ? $product_smart_details["val_4"] : strtoupper(str_replace(["_","-"]," ",$product_smart_details["val_1"]));
+                                                $package_display_name = !empty($product_smart_details["val_4"]) ? $product_smart_details["val_4"] : strtoupper(str_replace(["_","-"]," ",$val_1_code));
+                                                $plan_token = bc_data_plan_encode_token($product_smart_details["api_id"], $product_smart_details["product_id"], $val_1_code);
+                                                $esc_token = htmlspecialchars($plan_token, ENT_QUOTES, 'UTF-8');
+                                                $esc_name = htmlspecialchars((string)$package_display_name, ENT_QUOTES, 'UTF-8');
+                                                $esc_val4 = htmlspecialchars((string)$product_smart_details["val_4"], ENT_QUOTES, 'UTF-8');
+                                                $esc_val1 = htmlspecialchars($val_1_code, ENT_QUOTES, 'UTF-8');
+                                                $esc_smart_v = htmlspecialchars((string)$product_smart_details["val_2"], ENT_QUOTES, 'UTF-8');
+                                                $esc_api_v = htmlspecialchars((string)$product_api_details["val_2"], ENT_QUOTES, 'UTF-8');
+                                                $esc_days_v = htmlspecialchars((string)$product_api_details["val_3"], ENT_QUOTES, 'UTF-8');
+                                                $esc_status_v = ((int)$product_smart_details['status'] === 1) ? '1' : '0';
+                                                $safe_dom_id = strtolower($products).'_shared_data_'.preg_replace('/[^a-z0-9_]/', '_', strtolower($val_1_code));
+                                                $promo_admin_badge = function_exists('bc_promo_render_admin_plan_badge') ? bc_promo_render_admin_plan_badge($connection_server, (int)$get_logged_admin_details["id"], 'shared-data', (string)$products, $val_1_code, (int)$product_smart_details["api_id"]) : '';
                                                 echo '
                                                 <tr>
+                                                    <td><input type="checkbox" class="form-check-input plan-row-checkbox" name="selected-plans[]" value="'.$esc_token.'"></td>
                                                     <td class="fw-bold">
-                                                        <div class="small text-muted text-uppercase" style="font-size:0.65rem">'.strtoupper($products).'</div>
-                                                        <span class="package-name-text">'.$package_display_name.'</span>
-                                                        <input name="api-id[]" type="hidden" value="'.$product_smart_details["api_id"].'"/>
-                                                        <input name="product-id[]" type="hidden" value="'.$product_smart_details["product_id"].'"/>
-                                                        <input name="product-code-1[]" type="hidden" value="'.$product_smart_details["val_1"].'"/>
-                                                        <input name="product-name[]" type="hidden" class="product-name-val" value="'.$product_smart_details["val_4"].'"/>
+                                                        <div class="small text-muted text-uppercase" style="font-size:0.65rem">'.strtoupper($products).' &bull; <code>Code: '.$esc_val1.'</code></div>
+                                                        <span class="package-name-text">'.$esc_name.'</span>'.$promo_admin_badge.'
+                                                        <input name="api-id[]" type="hidden" value="'.(int)$product_smart_details["api_id"].'"/>
+                                                        <input name="product-id[]" type="hidden" value="'.(int)$product_smart_details["product_id"].'"/>
+                                                        <input name="product-code-1[]" type="hidden" value="'.$esc_val1.'"/>
+                                                        <input name="product-name[]" type="hidden" class="product-name-val" value="'.$esc_val4.'"/>
                                                     </td>
-                                                    <td><input id="'.strtolower($products).'_shared_data_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).'_smart_level" name="smart-price[]" type="number" step="any" value="'.$product_smart_details["val_2"].'" class="form-control form-control-sm text-center" style="max-width:90px"></td>
-                                                    <td><input id="'.strtolower($products).'_shared_data_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).'_api_level" name="api-price[]" type="number" step="any" value="'.$product_api_details["val_2"].'" class="form-control form-control-sm text-center" style="max-width:90px"></td>
-                                                    <td><input id="'.strtolower($products).'_shared_data_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).'_days" name="product-days[]" type="number" value="'.$product_api_details["val_3"].'" class="form-control form-control-sm text-center" style="max-width:60px"></td>
+                                                    <td><input id="'.$safe_dom_id.'_smart_level" name="smart-price[]" type="number" step="any" value="'.$esc_smart_v.'" class="form-control form-control-sm text-center" style="max-width:90px"></td>
+                                                    <td><input id="'.$safe_dom_id.'_api_level" name="api-price[]" type="number" step="any" value="'.$esc_api_v.'" class="form-control form-control-sm text-center" style="max-width:90px"></td>
+                                                    <td><input id="'.$safe_dom_id.'_days" name="product-days[]" type="number" value="'.$esc_days_v.'" class="form-control form-control-sm text-center" style="max-width:60px"></td>
                                                     <td>'.$status_badge.'</td>
                                                     <td class="text-end pe-3">
                                                         <div class="btn-group btn-group-sm">
+                                                            <button type="button" class="btn btn-outline-primary edit-plan-btn" title="Edit in Product Installation" onclick="toggleEditPlan(this)" data-network="'.htmlspecialchars($products, ENT_QUOTES, 'UTF-8').'" data-api-id="'.(int)$product_smart_details["api_id"].'" data-product-id="'.(int)$product_smart_details["product_id"].'" data-plan-code="'.$esc_val1.'" data-plan-name="'.$esc_name.'" data-smart-price="'.$esc_smart_v.'" data-api-price="'.$esc_api_v.'" data-days="'.$esc_days_v.'" data-status="'.$esc_status_v.'"><i class="bi bi-pencil-square"></i></button>
                                                             '.(($product_smart_details['status'] == 1) ?
-                                                            '<a href="SharedData.php?action=disable&product_id='.$product_smart_details["product_id"].'&val_1='.$product_smart_details["val_1"].'&api_id='.$product_smart_details["api_id"].'" class="btn btn-outline-warning" title="Disable"><i class="bi bi-pause-fill"></i></a>' :
-                                                            '<a href="SharedData.php?action=enable&product_id='.$product_smart_details["product_id"].'&val_1='.$product_smart_details["val_1"].'&api_id='.$product_smart_details["api_id"].'" class="btn btn-outline-success" title="Enable"><i class="bi bi-play-fill"></i></a>'
+                                                            '<a href="SharedData.php?action=disable&product_id='.$product_smart_details["product_id"].'&val_1='.urlencode($val_1_code).'&api_id='.$product_smart_details["api_id"].'" class="btn btn-outline-warning" title="Disable"><i class="bi bi-pause-fill"></i></a>' :
+                                                            '<a href="SharedData.php?action=enable&product_id='.$product_smart_details["product_id"].'&val_1='.urlencode($val_1_code).'&api_id='.$product_smart_details["api_id"].'" class="btn btn-outline-success" title="Enable"><i class="bi bi-play-fill"></i></a>'
                                                             ).'
-                                                            <a href="SharedData.php?action=delete&product_id='.$product_smart_details["product_id"].'&val_1='.$product_smart_details["val_1"].'&api_id='.$product_smart_details["api_id"].'" class="btn btn-outline-danger" onclick="return confirm(\'Delete this package?\')" title="Delete"><i class="bi bi-trash"></i></a>
+                                                            <button type="submit" name="delete-single-plan" value="'.$esc_token.'" class="btn btn-outline-danger" onclick="return confirm(\'Delete this package?\')" title="Delete"><i class="bi bi-trash"></i></button>
                                                         </div>
                                                     </td>
                                                 </tr>';
-                                                $csv_price_level_array[] = strtolower($products).'_shared_data_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).",".$product_smart_details["val_2"].",".$product_api_details["val_2"].",".$product_api_details["val_3"];
+                                                $csv_price_level_array[] = strtolower($products).'_shared_data_'.str_replace(["_","-"],"_",$val_1_code).",".$product_smart_details["val_2"].",".$product_api_details["val_2"].",".$product_api_details["val_3"];
                                             }
                                         }
                                     }
@@ -544,7 +528,7 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
 
     <?php if($is_fetcher_allowed): ?>
     <script>
-    let fetchedPlans = [];
+    var fetchedPlans = [];
     function escHtml(str) {
         return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
     }
@@ -612,7 +596,7 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
     function applySinglePlan(index) {
         const plan = fetchedPlans[index];
         const network = document.getElementById('fetch-network').value;
-        const inputId = `${network}_shared_data_${plan.code.toLowerCase().replace(/[\s\-]/g, '_')}_smart_level`;
+        const inputId = `${network}_shared_data_${plan.code.toLowerCase().replace(/[^a-z0-9_]/g, '_')}_smart_level`;
         const input = document.getElementById(inputId);
         if(input) {
             input.value = plan.smartPrice.toFixed(2);
@@ -673,6 +657,6 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
     </script>
     <?php endif; ?>
 
-
+<?php bc_data_admin_render_script(); ?>
 
 <?php bc_adm_foot(array("area" => "admin")); ?>

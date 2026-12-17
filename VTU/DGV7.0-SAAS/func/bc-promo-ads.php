@@ -147,9 +147,11 @@ function bc_promo_ad_services($connection_server = null, int $vendor_id = 0): ar
 
 function bc_promo_ads_ensure_schema($connection_server): void
 {
-    static $done = false;
-    if ($done || !($connection_server instanceof mysqli)) return;
-    $done = true;
+    static $done_conns = [];
+    if (!($connection_server instanceof mysqli)) return;
+    $cid = spl_object_id($connection_server);
+    if (!empty($done_conns[$cid])) return;
+    $done_conns[$cid] = true;
 
     @mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_promo_ads (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -163,12 +165,54 @@ function bc_promo_ads_ensure_schema($connection_server): void
         tagline VARCHAR(120) NOT NULL DEFAULT '',
         cta_text VARCHAR(50) NOT NULL DEFAULT 'Explore Now',
         target_service VARCHAR(50) NOT NULL DEFAULT 'data',
+        is_data_promo TINYINT(1) NOT NULL DEFAULT 0,
+        promo_data_type VARCHAR(30) NOT NULL DEFAULT '',
+        promo_network VARCHAR(30) NOT NULL DEFAULT '',
+        promo_api_id INT UNSIGNED NOT NULL DEFAULT 0,
+        promo_product_id INT UNSIGNED NOT NULL DEFAULT 0,
+        promo_plan_code VARCHAR(120) NOT NULL DEFAULT '',
+        promo_plan_label VARCHAR(160) NOT NULL DEFAULT '',
+        promo_price DECIMAL(12,2) DEFAULT NULL,
+        promo_target_levels VARCHAR(20) NOT NULL DEFAULT 'all',
+        promo_starts_at DATETIME DEFAULT NULL,
+        promo_expires_at DATETIME DEFAULT NULL,
         is_active TINYINT(1) NOT NULL DEFAULT 1,
         ai_generated TINYINT(1) NOT NULL DEFAULT 0,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        INDEX idx_vendor_active (vendor_id, is_active)
+        INDEX idx_vendor_active (vendor_id, is_active),
+        INDEX idx_vendor_data_promo (vendor_id, is_data_promo, is_active)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $existing_cols = [];
+    $col_q = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_promo_ads");
+    if ($col_q) {
+        while ($c = mysqli_fetch_assoc($col_q)) {
+            $existing_cols[strtolower((string)$c['Field'])] = true;
+        }
+    }
+    $migrations = [
+        'is_data_promo'       => "ALTER TABLE sas_promo_ads ADD COLUMN is_data_promo TINYINT(1) NOT NULL DEFAULT 0 AFTER target_service",
+        'promo_data_type'     => "ALTER TABLE sas_promo_ads ADD COLUMN promo_data_type VARCHAR(30) NOT NULL DEFAULT '' AFTER is_data_promo",
+        'promo_network'       => "ALTER TABLE sas_promo_ads ADD COLUMN promo_network VARCHAR(30) NOT NULL DEFAULT '' AFTER promo_data_type",
+        'promo_api_id'        => "ALTER TABLE sas_promo_ads ADD COLUMN promo_api_id INT UNSIGNED NOT NULL DEFAULT 0 AFTER promo_network",
+        'promo_product_id'    => "ALTER TABLE sas_promo_ads ADD COLUMN promo_product_id INT UNSIGNED NOT NULL DEFAULT 0 AFTER promo_api_id",
+        'promo_plan_code'     => "ALTER TABLE sas_promo_ads ADD COLUMN promo_plan_code VARCHAR(120) NOT NULL DEFAULT '' AFTER promo_product_id",
+        'promo_plan_label'    => "ALTER TABLE sas_promo_ads ADD COLUMN promo_plan_label VARCHAR(160) NOT NULL DEFAULT '' AFTER promo_plan_code",
+        'promo_price'         => "ALTER TABLE sas_promo_ads ADD COLUMN promo_price DECIMAL(12,2) DEFAULT NULL AFTER promo_plan_label",
+        'promo_target_levels' => "ALTER TABLE sas_promo_ads ADD COLUMN promo_target_levels VARCHAR(20) NOT NULL DEFAULT 'all' AFTER promo_price",
+        'promo_starts_at'     => "ALTER TABLE sas_promo_ads ADD COLUMN promo_starts_at DATETIME DEFAULT NULL AFTER promo_target_levels",
+        'promo_expires_at'    => "ALTER TABLE sas_promo_ads ADD COLUMN promo_expires_at DATETIME DEFAULT NULL AFTER promo_starts_at",
+    ];
+    foreach ($migrations as $col_name => $sql) {
+        if (empty($existing_cols[$col_name])) {
+            @mysqli_query($connection_server, $sql);
+        }
+    }
+    $idx_q = @mysqli_query($connection_server, "SHOW INDEX FROM sas_promo_ads WHERE Key_name='idx_vendor_data_promo'");
+    if (!$idx_q || mysqli_num_rows($idx_q) === 0) {
+        @mysqli_query($connection_server, "ALTER TABLE sas_promo_ads ADD INDEX idx_vendor_data_promo (vendor_id, is_data_promo, is_active)");
+    }
 
     @mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_service_traffic_stats (
         id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -180,6 +224,233 @@ function bc_promo_ads_ensure_schema($connection_server): void
         UNIQUE KEY uq_traffic (vendor_id, service_key, channel, stat_date),
         INDEX idx_vendor_date (vendor_id, stat_date)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+}
+
+function bc_promo_data_promo_cache_store(?string $op = null, $connection_server = null, int $vendor_id = 0, ?array $rows = null): ?array
+{
+    static $cache = [];
+    if ($op === 'clear') {
+        if ($vendor_id > 0) {
+            foreach (array_keys($cache) as $k) {
+                if (substr($k, -strlen(':' . $vendor_id)) === ':' . $vendor_id) {
+                    unset($cache[$k]);
+                }
+            }
+        } else {
+            $cache = [];
+        }
+        return null;
+    }
+    if (!($connection_server instanceof mysqli) || $vendor_id <= 0) return null;
+    $key = spl_object_id($connection_server) . ':' . $vendor_id;
+    if ($op === 'set' && is_array($rows)) {
+        $cache[$key] = $rows;
+        return $rows;
+    }
+    if ($op === 'get') {
+        return $cache[$key] ?? null;
+    }
+    return null;
+}
+
+function bc_promo_clear_data_promo_cache(?int $vendor_id = null): void
+{
+    bc_promo_data_promo_cache_store('clear', null, (int)($vendor_id ?? 0));
+}
+
+function bc_promo_parse_datetime(?string $raw): ?string
+{
+    $raw = trim((string)$raw);
+    if ($raw === '') return null;
+    $normalized = str_replace('T', ' ', $raw);
+    $ts = strtotime($normalized);
+    if ($ts === false) return null;
+    return date('Y-m-d H:i:s', $ts);
+}
+
+function bc_promo_is_ad_currently_valid(array $ad, ?int $now_ts = null): bool
+{
+    if (empty($ad['is_active'])) return false;
+    $now = $now_ts ?? time();
+
+    if (!empty($ad['promo_starts_at'])) {
+        $starts = strtotime((string)$ad['promo_starts_at']);
+        if ($starts !== false && $now < $starts) return false;
+    }
+    if (!empty($ad['promo_expires_at'])) {
+        $expires = strtotime((string)$ad['promo_expires_at']);
+        if ($expires !== false && $now > $expires) return false;
+    }
+
+    if (!empty($ad['is_data_promo'])) {
+        $dtype = trim((string)($ad['promo_data_type'] ?? ''));
+        $net   = trim((string)($ad['promo_network'] ?? ''));
+        $code  = trim((string)($ad['promo_plan_code'] ?? ''));
+        $price = $ad['promo_price'] ?? null;
+        if ($dtype === '' || $net === '' || $code === '' || !is_numeric($price) || (float)$price <= 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function bc_promo_ad_validity_status(array $ad, ?int $now_ts = null): array
+{
+    $now = $now_ts ?? time();
+    if (empty($ad['is_active'])) {
+        return ['status' => 'paused', 'label' => 'Paused', 'badge_class' => 'secondary'];
+    }
+    if (!empty($ad['promo_starts_at'])) {
+        $starts = strtotime((string)$ad['promo_starts_at']);
+        if ($starts !== false && $now < $starts) {
+            return ['status' => 'scheduled', 'label' => 'Scheduled', 'badge_class' => 'info'];
+        }
+    }
+    if (!empty($ad['promo_expires_at'])) {
+        $expires = strtotime((string)$ad['promo_expires_at']);
+        if ($expires !== false && $now > $expires) {
+            return ['status' => 'expired', 'label' => 'Expired', 'badge_class' => 'danger'];
+        }
+    }
+    return ['status' => 'active', 'label' => 'Live', 'badge_class' => 'success'];
+}
+
+function bc_promo_get_available_data_plans($connection_server, int $vendor_id): array
+{
+    if (!($connection_server instanceof mysqli) || $vendor_id <= 0) return [];
+    $data_types = [
+        'shared-data' => ['table' => 'sas_shared_data_status', 'label' => 'Shared Data'],
+        'sme-data'    => ['table' => 'sas_sme_data_status',    'label' => 'SME Data'],
+        'cg-data'     => ['table' => 'sas_cg_data_status',     'label' => 'Corporate Data'],
+        'dd-data'     => ['table' => 'sas_dd_data_status',     'label' => 'Direct Data'],
+    ];
+    $plans = [];
+    $seen = [];
+    foreach ($data_types as $dtype => $meta) {
+        $st_tbl = $meta['table'];
+        $sql = "SELECT v.api_id, v.product_id, v.val_1, v.val_2 AS smart_price, v.val_3 AS days, v.val_4 AS plan_name,
+                       LOWER(p.product_name) AS network,
+                       COALESCE(api_v.val_2, v.val_2) AS api_price
+                FROM sas_smart_parameter_values v
+                JOIN sas_products p ON v.product_id = p.id AND v.vendor_id = p.vendor_id
+                JOIN sas_apis a ON v.api_id = a.id AND v.vendor_id = a.vendor_id
+                JOIN $st_tbl st ON st.vendor_id = v.vendor_id AND LOWER(st.product_name) = LOWER(p.product_name) AND st.api_id = v.api_id AND st.status = 1
+                LEFT JOIN sas_api_parameter_values api_v ON api_v.vendor_id = v.vendor_id AND api_v.api_id = v.api_id AND api_v.product_id = v.product_id AND api_v.val_1 = v.val_1
+                WHERE v.vendor_id = '$vendor_id' AND v.status = 1 AND p.status = 1 AND a.status = 1 AND a.api_type = '$dtype' AND CAST(v.val_2 AS DECIMAL(12,2)) > 0
+                ORDER BY LOWER(p.product_name) ASC, CAST(v.val_2 AS DECIMAL(12,2)) ASC";
+        $q = @mysqli_query($connection_server, $sql);
+        if (!$q) continue;
+        while ($row = mysqli_fetch_assoc($q)) {
+            $net = strtolower(trim((string)$row['network']));
+            $code = trim((string)$row['val_1']);
+            if ($net === '' || $code === '') continue;
+            $dedup_key = $dtype . '|' . $net . '|' . strtolower($code) . '|' . (int)$row['api_id'];
+            if (isset($seen[$dedup_key])) continue;
+            $seen[$dedup_key] = true;
+
+            $disp_name = trim((string)$row['plan_name']) !== '' ? trim((string)$row['plan_name']) : strtoupper(str_replace(['_', '-'], ' ', $code));
+            $plans[] = [
+                'key'             => $dedup_key,
+                'data_type'       => $dtype,
+                'data_type_label' => $meta['label'],
+                'network'         => $net,
+                'api_id'          => (int)$row['api_id'],
+                'product_id'      => (int)$row['product_id'],
+                'plan_code'       => $code,
+                'plan_name'       => $disp_name,
+                'smart_price'     => (float)$row['smart_price'],
+                'api_price'       => (float)$row['api_price'],
+                'days'            => trim((string)$row['days']) !== '' ? trim((string)$row['days']) : '30',
+            ];
+        }
+    }
+    return $plans;
+}
+
+function bc_promo_get_active_data_promos($connection_server, int $vendor_id, ?int $now_ts = null): array
+{
+    if (!($connection_server instanceof mysqli) || $vendor_id <= 0) return [];
+    bc_promo_ads_ensure_schema($connection_server);
+
+    $rows = bc_promo_data_promo_cache_store('get', $connection_server, $vendor_id);
+    if ($rows === null) {
+        $rows = [];
+        $q = @mysqli_query($connection_server, "SELECT * FROM sas_promo_ads WHERE vendor_id='$vendor_id' AND is_data_promo=1 AND is_active=1 ORDER BY id DESC");
+        if ($q) {
+            while ($r = mysqli_fetch_assoc($q)) {
+                $rows[] = $r;
+            }
+        }
+        bc_promo_data_promo_cache_store('set', $connection_server, $vendor_id, $rows);
+    }
+
+    $active = [];
+    foreach ($rows as $ad) {
+        if (bc_promo_is_ad_currently_valid($ad, $now_ts)) {
+            $active[] = $ad;
+        }
+    }
+    return $active;
+}
+
+function bc_promo_resolve_data_plan_price($connection_server, int $vendor_id, string $data_type, string $network, string $plan_code, float $base_price, int $account_level = 1, int $api_id = 0, ?int $now_ts = null): array
+{
+    $fallback = [
+        'is_promo'        => false,
+        'effective_price' => $base_price,
+        'original_price'  => $base_price,
+        'promo_price'     => null,
+        'ad_id'           => 0,
+        'ad_title'        => '',
+        'expires_at'      => null,
+    ];
+
+    if (!($connection_server instanceof mysqli) || $vendor_id <= 0 || $base_price <= 0) {
+        return $fallback;
+    }
+
+    $dtype = strtolower(trim($data_type));
+    $net = strtolower(trim($network));
+    if (substr($net, -5) === '-data') {
+        $net = substr($net, 0, -5);
+    }
+    if ($net === 'etisalat') $net = '9mobile';
+    $code = strtolower(trim($plan_code));
+    if ($dtype === '' || $net === '' || $code === '') {
+        return $fallback;
+    }
+
+    $promos = bc_promo_get_active_data_promos($connection_server, $vendor_id, $now_ts);
+    $best = null;
+    foreach ($promos as $ad) {
+        if (strtolower(trim((string)($ad['promo_data_type'] ?? ''))) !== $dtype) continue;
+        if (strtolower(trim((string)($ad['promo_network'] ?? ''))) !== $net) continue;
+        if (strtolower(trim((string)($ad['promo_plan_code'] ?? ''))) !== $code) continue;
+
+        $ad_api_id = (int)($ad['promo_api_id'] ?? 0);
+        if ($api_id > 0 && $ad_api_id > 0 && $ad_api_id !== $api_id) continue;
+
+        $levels = strtolower(trim((string)($ad['promo_target_levels'] ?? 'all')));
+        if ($levels === 'smart' && $account_level === 3) continue;
+        if ($levels === 'api' && $account_level !== 3) continue;
+
+        $p_price = (float)$ad['promo_price'];
+        if ($p_price <= 0) continue;
+
+        if ($best === null || $p_price < (float)$best['promo_price']) {
+            $best = [
+                'is_promo'        => true,
+                'effective_price' => $p_price,
+                'original_price'  => $base_price,
+                'promo_price'     => $p_price,
+                'ad_id'           => (int)$ad['id'],
+                'ad_title'        => (string)$ad['title'],
+                'expires_at'      => !empty($ad['promo_expires_at']) ? (string)$ad['promo_expires_at'] : null,
+            ];
+        }
+    }
+
+    return $best ?? $fallback;
 }
 
 function bc_promo_ads_seed_defaults($connection_server, int $vendor_id): void
@@ -265,7 +536,11 @@ function bc_promo_ads_get($connection_server, int $vendor_id, int $ad_id): ?arra
 
 function bc_promo_ads_save($connection_server, int $vendor_id, array $data): int
 {
-    if (!($connection_server instanceof mysqli) || $vendor_id <= 0) return 0;
+    $GLOBALS['bc_promo_save_error'] = '';
+    if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+        $GLOBALS['bc_promo_save_error'] = 'Invalid vendor context.';
+        return 0;
+    }
     bc_promo_ads_ensure_schema($connection_server);
 
     $themes = bc_promo_ad_themes();
@@ -289,6 +564,56 @@ function bc_promo_ads_save($connection_server, int $vendor_id, array $data): int
     $is_active    = isset($data['is_active']) ? ((int)$data['is_active'] ? 1 : 0) : 1;
     $ai_generated = !empty($data['ai_generated']) ? 1 : 0;
 
+    $is_data_promo = !empty($data['is_data_promo']) ? 1 : 0;
+    $promo_data_type = strtolower(trim(strip_tags((string)($data['promo_data_type'] ?? ''))));
+    $promo_network   = strtolower(trim(strip_tags((string)($data['promo_network'] ?? ''))));
+    $promo_api_id    = max(0, (int)($data['promo_api_id'] ?? 0));
+    $promo_product_id = max(0, (int)($data['promo_product_id'] ?? 0));
+    $promo_plan_code = mb_substr(trim(strip_tags((string)($data['promo_plan_code'] ?? ''))), 0, 120);
+    $promo_plan_label = mb_substr(trim(strip_tags((string)($data['promo_plan_label'] ?? ''))), 0, 160);
+    $promo_price_raw = $data['promo_price'] ?? null;
+    $promo_price_val = (is_numeric($promo_price_raw) && (float)$promo_price_raw > 0) ? round((float)$promo_price_raw, 2) : null;
+    $promo_target_levels = strtolower(trim((string)($data['promo_target_levels'] ?? 'all')));
+    if (!in_array($promo_target_levels, ['all', 'smart', 'api'], true)) {
+        $promo_target_levels = 'all';
+    }
+    $promo_starts_at  = bc_promo_parse_datetime($data['promo_starts_at'] ?? null);
+    $promo_expires_at = bc_promo_parse_datetime($data['promo_expires_at'] ?? null);
+
+    if ($is_data_promo === 1) {
+        $allowed_dtypes = ['shared-data', 'sme-data', 'cg-data', 'dd-data'];
+        if (!in_array($promo_data_type, $allowed_dtypes, true) || $promo_network === '' || $promo_plan_code === '') {
+            $GLOBALS['bc_promo_save_error'] = 'Please select a valid data plan for this data promo ad.';
+            return 0;
+        }
+        if ($promo_price_val === null || $promo_price_val <= 0) {
+            $GLOBALS['bc_promo_save_error'] = 'Please enter a valid promo price greater than 0.';
+            return 0;
+        }
+        if ($promo_expires_at === null) {
+            $GLOBALS['bc_promo_save_error'] = 'Please set an expiration date/time for the data plan promo validity period.';
+            return 0;
+        }
+        if ($promo_starts_at !== null && strtotime($promo_expires_at) <= strtotime($promo_starts_at)) {
+            $GLOBALS['bc_promo_save_error'] = 'Promo expiration must be after the start date/time.';
+            return 0;
+        }
+        $target_service = 'data';
+    } else {
+        $promo_data_type = '';
+        $promo_network = '';
+        $promo_api_id = 0;
+        $promo_product_id = 0;
+        $promo_plan_code = '';
+        $promo_plan_label = '';
+        $promo_price_val = null;
+        $promo_target_levels = 'all';
+        if ($promo_starts_at !== null && $promo_expires_at !== null && strtotime($promo_expires_at) <= strtotime($promo_starts_at)) {
+            $GLOBALS['bc_promo_save_error'] = 'Ad expiration must be after the start date/time.';
+            return 0;
+        }
+    }
+
     $e_title = mysqli_real_escape_string($connection_server, $title);
     $e_theme = mysqli_real_escape_string($connection_server, $color_theme);
     $e_head  = mysqli_real_escape_string($connection_server, $top_headline);
@@ -299,19 +624,49 @@ function bc_promo_ads_save($connection_server, int $vendor_id, array $data): int
     $e_cta   = mysqli_real_escape_string($connection_server, $cta_text);
     $e_svc   = mysqli_real_escape_string($connection_server, $target_service);
 
+    $e_dtype = mysqli_real_escape_string($connection_server, $promo_data_type);
+    $e_net   = mysqli_real_escape_string($connection_server, $promo_network);
+    $e_code  = mysqli_real_escape_string($connection_server, $promo_plan_code);
+    $e_plab  = mysqli_real_escape_string($connection_server, $promo_plan_label);
+    $e_lvl   = mysqli_real_escape_string($connection_server, $promo_target_levels);
+    $sql_price  = $promo_price_val !== null ? ("'" . number_format($promo_price_val, 2, '.', '') . "'") : "NULL";
+    $sql_starts = $promo_starts_at !== null ? ("'" . mysqli_real_escape_string($connection_server, $promo_starts_at) . "'") : "NULL";
+    $sql_exp    = $promo_expires_at !== null ? ("'" . mysqli_real_escape_string($connection_server, $promo_expires_at) . "'") : "NULL";
+
     if ($id > 0) {
         $ok = @mysqli_query($connection_server, "UPDATE sas_promo_ads SET
             title='$e_title', color_theme='$e_theme', top_headline='$e_head', badge_label='$e_badge',
             hero_value='$e_hero', sub_value='$e_sub', tagline='$e_tag', cta_text='$e_cta',
-            target_service='$e_svc', is_active='$is_active'
+            target_service='$e_svc',
+            is_data_promo='$is_data_promo', promo_data_type='$e_dtype', promo_network='$e_net',
+            promo_api_id='$promo_api_id', promo_product_id='$promo_product_id', promo_plan_code='$e_code',
+            promo_plan_label='$e_plab', promo_price=$sql_price, promo_target_levels='$e_lvl',
+            promo_starts_at=$sql_starts, promo_expires_at=$sql_exp,
+            is_active='$is_active'
             WHERE id='$id' AND vendor_id='$vendor_id'");
+        bc_promo_clear_data_promo_cache($vendor_id);
         return $ok ? $id : 0;
     }
 
     $ok = @mysqli_query($connection_server, "INSERT INTO sas_promo_ads
-        (vendor_id, title, color_theme, top_headline, badge_label, hero_value, sub_value, tagline, cta_text, target_service, is_active, ai_generated)
-        VALUES ('$vendor_id', '$e_title', '$e_theme', '$e_head', '$e_badge', '$e_hero', '$e_sub', '$e_tag', '$e_cta', '$e_svc', '$is_active', '$ai_generated')");
+        (vendor_id, title, color_theme, top_headline, badge_label, hero_value, sub_value, tagline, cta_text, target_service,
+         is_data_promo, promo_data_type, promo_network, promo_api_id, promo_product_id, promo_plan_code, promo_plan_label, promo_price, promo_target_levels, promo_starts_at, promo_expires_at,
+         is_active, ai_generated)
+        VALUES ('$vendor_id', '$e_title', '$e_theme', '$e_head', '$e_badge', '$e_hero', '$e_sub', '$e_tag', '$e_cta', '$e_svc',
+                '$is_data_promo', '$e_dtype', '$e_net', '$promo_api_id', '$promo_product_id', '$e_code', '$e_plab', $sql_price, '$e_lvl', $sql_starts, $sql_exp,
+                '$is_active', '$ai_generated')");
+    bc_promo_clear_data_promo_cache($vendor_id);
     return $ok ? (int)mysqli_insert_id($connection_server) : 0;
+}
+
+function bc_promo_ads_toggle_active($connection_server, int $vendor_id, int $ad_id, int $active): bool
+{
+    if (!($connection_server instanceof mysqli) || $vendor_id <= 0 || $ad_id <= 0) return false;
+    bc_promo_ads_ensure_schema($connection_server);
+    $val = $active ? 1 : 0;
+    $ok = @mysqli_query($connection_server, "UPDATE sas_promo_ads SET is_active='$val' WHERE id='$ad_id' AND vendor_id='$vendor_id'");
+    bc_promo_clear_data_promo_cache($vendor_id);
+    return (bool)$ok;
 }
 
 function bc_promo_ads_delete($connection_server, int $vendor_id, int $ad_id): bool
@@ -319,6 +674,7 @@ function bc_promo_ads_delete($connection_server, int $vendor_id, int $ad_id): bo
     if (!($connection_server instanceof mysqli) || $vendor_id <= 0 || $ad_id <= 0) return false;
     bc_promo_ads_ensure_schema($connection_server);
     $ok = @mysqli_query($connection_server, "DELETE FROM sas_promo_ads WHERE id='$ad_id' AND vendor_id='$vendor_id'");
+    bc_promo_clear_data_promo_cache($vendor_id);
     if ($ok && function_exists('getVendorOption') && function_exists('setVendorOption')) {
         if ((int)getVendorOption($vendor_id, 'promo_ads_active_id', '0') === $ad_id) {
             setVendorOption($vendor_id, 'promo_ads_active_id', '0');
@@ -363,7 +719,7 @@ function bc_promo_ads_set_config($connection_server, int $vendor_id, string $mod
     }
 }
 
-function bc_promo_resolve_active_ad($connection_server, int $vendor_id): ?array
+function bc_promo_resolve_active_ad($connection_server, int $vendor_id, ?int $now_ts = null): ?array
 {
     if (!($connection_server instanceof mysqli) || $vendor_id <= 0) return null;
     bc_promo_ads_ensure_schema($connection_server);
@@ -375,10 +731,22 @@ function bc_promo_resolve_active_ad($connection_server, int $vendor_id): ?array
     if ($cfg['mode'] === 'single' && $cfg['active_ad_id'] > 0) {
         $aid = (int)$cfg['active_ad_id'];
         $q = @mysqli_query($connection_server, "SELECT * FROM sas_promo_ads WHERE id='$aid' AND vendor_id='$vendor_id' AND is_active=1 LIMIT 1");
-        if ($q && ($r = mysqli_fetch_assoc($q))) $ad = $r;
+        if ($q && ($r = mysqli_fetch_assoc($q)) && bc_promo_is_ad_currently_valid($r, $now_ts)) {
+            $ad = $r;
+        }
     } elseif ($cfg['mode'] === 'random') {
-        $q = @mysqli_query($connection_server, "SELECT * FROM sas_promo_ads WHERE vendor_id='$vendor_id' AND is_active=1 ORDER BY RAND() LIMIT 1");
-        if ($q && ($r = mysqli_fetch_assoc($q))) $ad = $r;
+        $q = @mysqli_query($connection_server, "SELECT * FROM sas_promo_ads WHERE vendor_id='$vendor_id' AND is_active=1 ORDER BY id DESC");
+        $valid_pool = [];
+        if ($q) {
+            while ($r = mysqli_fetch_assoc($q)) {
+                if (bc_promo_is_ad_currently_valid($r, $now_ts)) {
+                    $valid_pool[] = $r;
+                }
+            }
+        }
+        if (!empty($valid_pool)) {
+            $ad = $valid_pool[array_rand($valid_pool)];
+        }
     }
 
     if (!$ad) return null;
@@ -388,10 +756,19 @@ function bc_promo_resolve_active_ad($connection_server, int $vendor_id): ?array
     $svc = $services[$ad['target_service']] ?? $services['data'];
     $theme_key = isset($themes[$ad['color_theme']]) ? $ad['color_theme'] : 'purple_glow';
 
+    $web_url = $svc['web_page'];
+    if (!empty($ad['is_data_promo']) && !empty($ad['promo_data_type']) && !empty($ad['promo_plan_code'])) {
+        $web_url = 'Data.php?' . http_build_query([
+            'promo_type'    => (string)$ad['promo_data_type'],
+            'promo_network' => (string)$ad['promo_network'],
+            'promo_plan'    => (string)$ad['promo_plan_code'],
+        ]);
+    }
+
     $ad['mode']        = $cfg['mode'];
     $ad['theme']       = $themes[$theme_key];
     $ad['color_theme'] = $theme_key;
-    $ad['web_url']     = $svc['web_page'];
+    $ad['web_url']     = $web_url;
     $ad['mobile_slug'] = $svc['mobile_slug'];
     $ad['service_label'] = $svc['label'];
     return $ad;
@@ -562,7 +939,15 @@ function bc_promo_ad_render_email_card(array $ad, string $website_url = ''): str
 
     $host = preg_replace('/^https?:\/\//i', '', trim($website_url));
     $host = rtrim($host, '/');
-    $cta_url = $host !== '' ? ('https://' . $host . '/web/' . $svc['web_page']) : ('/web/' . $svc['web_page']);
+    $target_path = $svc['web_page'];
+    if (!empty($ad['is_data_promo']) && !empty($ad['promo_data_type']) && !empty($ad['promo_plan_code'])) {
+        $target_path = 'Data.php?' . http_build_query([
+            'promo_type'    => (string)$ad['promo_data_type'],
+            'promo_network' => (string)$ad['promo_network'],
+            'promo_plan'    => (string)$ad['promo_plan_code'],
+        ]);
+    }
+    $cta_url = $host !== '' ? ('https://' . $host . '/web/' . $target_path) : ('/web/' . $target_path);
 
     $headline_lines = array_values(array_filter(array_map('trim', explode("\n", (string)($ad['top_headline'] ?? '')))));
     $headline_html = '';
@@ -583,6 +968,9 @@ function bc_promo_ad_render_email_card(array $ad, string $website_url = ''): str
     $tagline_html = trim((string)($ad['tagline'] ?? '')) !== ''
         ? '<div style="font-size:13px;color:rgba(255,255,255,0.92);font-weight:600;margin-top:6px;">' . htmlspecialchars((string)$ad['tagline'], ENT_QUOTES) . '</div>'
         : '';
+    if (!empty($ad['is_data_promo']) && !empty($ad['promo_expires_at']) && ($exp_ts = strtotime((string)$ad['promo_expires_at'])) !== false) {
+        $tagline_html .= '<div style="display:inline-block;margin-top:8px;padding:3px 10px;border-radius:999px;background:rgba(0,0,0,0.28);color:#fef08a;font-size:11px;font-weight:700;">Promo valid until ' . htmlspecialchars(date('M j, Y g:ia', $exp_ts), ENT_QUOTES) . '</div>';
+    }
 
     $hero_raw = trim((string)($ad['hero_value'] ?? ''));
     $hero_main = $hero_raw;
@@ -866,6 +1254,9 @@ function bc_promo_ad_render_web_modal(array $ad, string $login_nonce = ''): stri
                 <?php if (trim((string)($ad['tagline'] ?? '')) !== ''): ?>
                     <div class="bc-promo-tagline"><?php echo htmlspecialchars((string)$ad['tagline'], ENT_QUOTES); ?></div>
                 <?php endif; ?>
+                <?php if (!empty($ad['is_data_promo']) && !empty($ad['promo_expires_at']) && ($__exp_ts = strtotime((string)$ad['promo_expires_at'])) !== false): ?>
+                    <div style="display:inline-block;margin-top:8px;padding:3px 10px;border-radius:999px;background:rgba(0,0,0,.32);color:#fef08a;font-size:.7rem;font-weight:800;position:relative;z-index:2;">Valid until <?php echo htmlspecialchars(date('M j, Y g:ia', $__exp_ts), ENT_QUOTES); ?></div>
+                <?php endif; ?>
             </div>
         </div>
         <a href="<?php echo $web_url; ?>" class="bc-promo-cta" id="bcPromoCtaBtn">
@@ -904,3 +1295,21 @@ function bc_promo_ad_render_web_modal(array $ad, string $login_nonce = ''): stri
 <?php
     return ob_get_clean();
 }
+
+function bc_promo_render_admin_plan_badge($connection_server, $vendor_id, $data_type, $network, $plan_code, $api_id = 0) {
+    $vendor_id = (int)$vendor_id;
+    if ($vendor_id <= 0 || !$connection_server) return '';
+    $smart_res = bc_promo_resolve_data_plan_price($connection_server, $vendor_id, $data_type, $network, $plan_code, 1.0, 1, $api_id);
+    $api_res = bc_promo_resolve_data_plan_price($connection_server, $vendor_id, $data_type, $network, $plan_code, 1.0, 3, $api_id);
+    if (empty($smart_res['is_promo']) && empty($api_res['is_promo'])) return '';
+
+    $parts = [];
+    if (!empty($smart_res['is_promo'])) $parts[] = 'Personal: ₦' . number_format((float)$smart_res['promo_price'], 2);
+    if (!empty($api_res['is_promo'])) $parts[] = 'Business: ₦' . number_format((float)$api_res['promo_price'], 2);
+    $exp_raw = !empty($smart_res['expires_at']) ? $smart_res['expires_at'] : ($api_res['expires_at'] ?? '');
+    $exp = $exp_raw !== '' ? (' until ' . date('M j, H:i', strtotime($exp_raw))) : '';
+    $title = 'Active Data Promo (' . implode(', ', $parts) . $exp . ') — Regular base price below remains untouched. Click to manage in Promo Ads Studio.';
+    $badge_amt = !empty($smart_res['is_promo']) ? $smart_res['promo_price'] : $api_res['promo_price'];
+    return ' <a href="AIMarketing.php" class="badge bg-success text-white text-decoration-none ms-1" style="font-size:0.65rem;" title="' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '"><i class="bi bi-tag-fill me-1"></i>PROMO ₦' . number_format((float)$badge_amt, 2) . '</a>';
+}
+

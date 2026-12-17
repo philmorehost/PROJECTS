@@ -269,29 +269,94 @@ if (isset($_POST['save_promo_display'])) {
 
 // ─── POST: Create / Update Promo Ad Design ───────────────────────────────────
 if (isset($_POST['save_promo_ad']) || isset($_POST['save_and_activate_ad'])) {
+    $is_dp = isset($_POST['is_data_promo']) ? 1 : 0;
+    $dp_dtype = '';
+    $dp_net = '';
+    $dp_api_id = 0;
+    $dp_prod_id = 0;
+    $dp_code = '';
+    $dp_label = '';
+    if ($is_dp === 1) {
+        $plan_key_raw = trim((string)($_POST['promo_plan_key'] ?? ''));
+        if ($plan_key_raw !== '' && substr_count($plan_key_raw, '|') >= 3) {
+            $parts = explode('|', $plan_key_raw, 4);
+            $dp_dtype = strtolower(trim($parts[0]));
+            $dp_net = strtolower(trim($parts[1]));
+            $dp_code = trim($parts[2]);
+            $dp_api_id = (int)$parts[3];
+        } else {
+            $dp_dtype = strtolower(trim((string)($_POST['promo_data_type'] ?? '')));
+            $dp_net = strtolower(trim((string)($_POST['promo_network'] ?? '')));
+            $dp_code = trim((string)($_POST['promo_plan_code'] ?? ''));
+            $dp_api_id = (int)($_POST['promo_api_id'] ?? 0);
+        }
+        $dp_prod_id = (int)($_POST['promo_product_id'] ?? 0);
+        $dp_label = trim((string)($_POST['promo_plan_label'] ?? ''));
+        $avail_plans_lookup = bc_promo_get_available_data_plans($connection_server, $vendor_id);
+        foreach ($avail_plans_lookup as $apl) {
+            if ($apl['data_type'] === $dp_dtype && $apl['network'] === $dp_net && strtolower($apl['plan_code']) === strtolower($dp_code) && ($dp_api_id === 0 || $apl['api_id'] === $dp_api_id)) {
+                $dp_api_id = (int)$apl['api_id'];
+                $dp_prod_id = (int)$apl['product_id'];
+                $dp_code = (string)$apl['plan_code'];
+                if ($dp_label === '') {
+                    $dp_label = strtoupper($apl['network']) . ' ' . $apl['data_type_label'] . ' ' . $apl['plan_name'];
+                }
+                break;
+            }
+        }
+    }
+
+    $posted_ad_id = (int)($_POST['ad_id'] ?? 0);
     $saved_id = bc_promo_ads_save($connection_server, $vendor_id, [
-        'id'             => (int)($_POST['ad_id'] ?? 0),
-        'title'          => $_POST['title'] ?? 'Promo Offer',
-        'color_theme'    => $_POST['color_theme'] ?? 'purple_glow',
-        'top_headline'   => $_POST['top_headline'] ?? '',
-        'badge_label'    => $_POST['badge_label'] ?? '',
-        'hero_value'     => $_POST['hero_value'] ?? '',
-        'sub_value'      => $_POST['sub_value'] ?? '',
-        'tagline'        => $_POST['tagline'] ?? '',
-        'cta_text'       => $_POST['cta_text'] ?? 'Explore Now',
-        'target_service' => $_POST['target_service'] ?? 'data',
-        'is_active'      => isset($_POST['is_active']) ? 1 : 0,
-        'ai_generated'   => !empty($_POST['ai_generated']) ? 1 : 0,
+        'id'                  => $posted_ad_id,
+        'title'               => $_POST['title'] ?? 'Promo Offer',
+        'color_theme'         => $_POST['color_theme'] ?? 'purple_glow',
+        'top_headline'        => $_POST['top_headline'] ?? '',
+        'badge_label'         => $_POST['badge_label'] ?? '',
+        'hero_value'          => $_POST['hero_value'] ?? '',
+        'sub_value'           => $_POST['sub_value'] ?? '',
+        'tagline'             => $_POST['tagline'] ?? '',
+        'cta_text'            => $_POST['cta_text'] ?? 'Explore Now',
+        'target_service'      => $_POST['target_service'] ?? 'data',
+        'is_data_promo'       => $is_dp,
+        'promo_data_type'     => $dp_dtype,
+        'promo_network'       => $dp_net,
+        'promo_api_id'        => $dp_api_id,
+        'promo_product_id'    => $dp_prod_id,
+        'promo_plan_code'     => $dp_code,
+        'promo_plan_label'    => $dp_label,
+        'promo_price'         => $_POST['promo_price'] ?? '',
+        'promo_target_levels' => $_POST['promo_target_levels'] ?? 'all',
+        'promo_starts_at'     => $_POST['promo_starts_at'] ?? '',
+        'promo_expires_at'    => $_POST['promo_expires_at'] ?? '',
+        'is_active'           => isset($_POST['is_active']) ? 1 : 0,
+        'ai_generated'        => !empty($_POST['ai_generated']) ? 1 : 0,
     ]);
     if ($saved_id > 0 && isset($_POST['save_and_activate_ad'])) {
         bc_promo_ads_set_config($connection_server, $vendor_id, 'single', $saved_id);
-        $_SESSION['product_purchase_response'] = 'Ad design saved and set LIVE on website & mobile apps!';
+        $_SESSION['product_purchase_response'] = $is_dp
+            ? 'Data plan promo saved (API price override active during validity window) & set LIVE!'
+            : 'Ad design saved and set LIVE on website & mobile apps!';
     } elseif ($saved_id > 0) {
-        $_SESSION['product_purchase_response'] = 'Ad design saved successfully!';
+        $_SESSION['product_purchase_response'] = $is_dp
+            ? 'Data plan promo saved! Promo price overrides original API pricing during its validity period.'
+            : 'Ad design saved successfully!';
     } else {
-        $_SESSION['product_purchase_response'] = 'Error saving ad design.';
+        $err_detail = trim((string)($GLOBALS['bc_promo_save_error'] ?? ''));
+        $_SESSION['product_purchase_response'] = 'Error saving ad design' . ($err_detail !== '' ? (': ' . $err_detail) : '.');
     }
-    header("Location: AIMarketing.php?edit_ad=" . $saved_id);
+    header("Location: AIMarketing.php?edit_ad=" . ($saved_id > 0 ? $saved_id : $posted_ad_id));
+    exit();
+}
+
+// ─── POST: Toggle Active/Paused Status of a Promo Ad ─────────────────────────
+if (isset($_POST['toggle_promo_ad'])) {
+    $tog_id = (int)($_POST['toggle_ad_id'] ?? 0);
+    $tog_val = !empty($_POST['toggle_to']) ? 1 : 0;
+    if ($tog_id > 0 && bc_promo_ads_toggle_active($connection_server, $vendor_id, $tog_id, $tog_val)) {
+        $_SESSION['product_purchase_response'] = $tog_val ? 'Promo ad activated.' : 'Promo ad paused.';
+    }
+    header("Location: AIMarketing.php");
     exit();
 }
 
@@ -344,6 +409,8 @@ if (isset($_POST['send-campaign'])) {
 }
 
 $ads_list = bc_promo_ads_list($connection_server, $vendor_id, true);
+$available_data_plans = bc_promo_get_available_data_plans($connection_server, $vendor_id);
+$active_data_promos = bc_promo_get_active_data_promos($connection_server, $vendor_id);
 $promo_cfg = bc_promo_ads_get_config($connection_server, $vendor_id);
 $display_choice = 'none';
 if ($promo_cfg['mode'] === 'random') $display_choice = 'random';
@@ -369,9 +436,30 @@ if (!$editing_ad) {
         'tagline' => 'Fast data bundle',
         'cta_text' => 'Buy Now',
         'target_service' => 'data',
+        'is_data_promo' => 0,
+        'promo_data_type' => '',
+        'promo_network' => '',
+        'promo_api_id' => 0,
+        'promo_product_id' => 0,
+        'promo_plan_code' => '',
+        'promo_plan_label' => '',
+        'promo_price' => '',
+        'promo_target_levels' => 'all',
+        'promo_starts_at' => '',
+        'promo_expires_at' => '',
         'is_active' => 1,
     ];
 }
+$ed_plan_key = '';
+if (!empty($editing_ad['is_data_promo']) && !empty($editing_ad['promo_data_type']) && !empty($editing_ad['promo_network']) && !empty($editing_ad['promo_plan_code'])) {
+    $ed_plan_key = strtolower((string)$editing_ad['promo_data_type']) . '|' . strtolower((string)$editing_ad['promo_network']) . '|' . strtolower((string)$editing_ad['promo_plan_code']) . '|' . (int)($editing_ad['promo_api_id'] ?? 0);
+}
+$fmt_dt_local = function ($val) {
+    $val = trim((string)$val);
+    if ($val === '') return '';
+    $ts = strtotime($val);
+    return $ts !== false ? date('Y-m-d\TH:i', $ts) : '';
+};
 
 $recent_campaigns = bc_get_recent_mail_campaigns($connection_server, $vendor_id, 10);
 $active_campaign_id = (int)($_GET['campaign'] ?? 0);
@@ -622,17 +710,119 @@ bc_adm_head($title, array("area" => "admin"));
                     <!-- Editable Ad Card Form -->
                     <div class="card shadow-sm mb-4">
                         <div class="card-body p-4">
-                            <div class="d-flex justify-content-between align-items-center mb-3">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                                 <h5 class="fw-bold mb-0"><i class="bi bi-palette2 text-primary me-2"></i><span id="editorModeHeading"><?php echo (int)$editing_ad['id'] > 0 ? ('Edit Ad #' . (int)$editing_ad['id']) : 'Create New Ad Design'; ?></span></h5>
-                                <button type="button" class="btn btn-sm btn-outline-primary" id="btnNewBlankAd">
-                                    <i class="bi bi-plus-lg me-1"></i>New Ad
-                                </button>
+                                <div class="d-flex gap-2">
+                                    <button type="button" class="btn btn-sm btn-primary" id="btnNewDataPromoAd">
+                                        <i class="bi bi-tag-fill me-1"></i>New Data Promo
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" id="btnNewBlankAd">
+                                        <i class="bi bi-plus-lg me-1"></i>New Ad
+                                    </button>
+                                </div>
                             </div>
 
                             <form method="post" id="adEditorForm">
                                 <input type="hidden" name="ad_id" id="edAdId" value="<?php echo (int)$editing_ad['id']; ?>">
                                 <input type="hidden" name="color_theme" id="edColorTheme" value="<?php echo htmlspecialchars((string)$editing_ad['color_theme']); ?>">
                                 <input type="hidden" name="ai_generated" id="edAiGenerated" value="0">
+                                <input type="hidden" name="promo_data_type" id="edPromoDataType" value="<?php echo htmlspecialchars((string)($editing_ad['promo_data_type'] ?? '')); ?>">
+                                <input type="hidden" name="promo_network" id="edPromoNetwork" value="<?php echo htmlspecialchars((string)($editing_ad['promo_network'] ?? '')); ?>">
+                                <input type="hidden" name="promo_api_id" id="edPromoApiId" value="<?php echo (int)($editing_ad['promo_api_id'] ?? 0); ?>">
+                                <input type="hidden" name="promo_product_id" id="edPromoProductId" value="<?php echo (int)($editing_ad['promo_product_id'] ?? 0); ?>">
+                                <input type="hidden" name="promo_plan_code" id="edPromoPlanCode" value="<?php echo htmlspecialchars((string)($editing_ad['promo_plan_code'] ?? '')); ?>">
+                                <input type="hidden" name="promo_plan_label" id="edPromoPlanLabel" value="<?php echo htmlspecialchars((string)($editing_ad['promo_plan_label'] ?? '')); ?>">
+
+                                <!-- Data Plan Promo & API Price Override Box -->
+                                <div class="p-3 rounded-4 border bg-light mb-4" id="dataPromoSection">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                        <div class="form-check form-switch mb-0">
+                                            <input class="form-check-input" type="checkbox" name="is_data_promo" id="edIsDataPromo" <?php echo !empty($editing_ad['is_data_promo']) ? 'checked' : ''; ?>>
+                                            <label class="form-check-label fw-bold text-dark" for="edIsDataPromo">
+                                                <i class="bi bi-lightning-charge-fill text-warning me-1"></i>Set as Data Plan Promo (Override API Pricing)
+                                            </label>
+                                        </div>
+                                        <span class="badge bg-primary bg-opacity-10 text-primary"><?php echo count($active_data_promos); ?> Active Data Promo(s)</span>
+                                    </div>
+                                    <div class="small text-muted mt-1">
+                                        While active &amp; within its validity period, the promo price overrides the original API pricing across Web, App &amp; API purchases. Create multiple ads to promote different data plans.
+                                    </div>
+
+                                    <div id="dataPromoFieldsWrap" class="mt-3 pt-3 border-top <?php echo !empty($editing_ad['is_data_promo']) ? '' : 'd-none'; ?>">
+                                        <div class="row g-3">
+                                            <div class="col-12">
+                                                <label class="form-label small fw-bold">Select Data Plan (From API Pricing)</label>
+                                                <select name="promo_plan_key" id="edPromoPlanSelect" class="form-select">
+                                                    <option value="">— Choose a Data Plan —</option>
+                                                    <?php
+                                                    $grouped_plans = [];
+                                                    foreach ($available_data_plans as $pl) {
+                                                        $grp = strtoupper($pl['network']) . ' — ' . $pl['data_type_label'];
+                                                        $grouped_plans[$grp][] = $pl;
+                                                    }
+                                                    foreach ($grouped_plans as $grp_label => $grp_items):
+                                                    ?>
+                                                    <optgroup label="<?php echo htmlspecialchars($grp_label); ?>">
+                                                        <?php foreach ($grp_items as $pl):
+                                                            $sel_match = ($ed_plan_key !== '' && $ed_plan_key === $pl['key']);
+                                                        ?>
+                                                        <option value="<?php echo htmlspecialchars($pl['key']); ?>"
+                                                            data-dtype="<?php echo htmlspecialchars($pl['data_type']); ?>"
+                                                            data-dlabel="<?php echo htmlspecialchars($pl['data_type_label']); ?>"
+                                                            data-network="<?php echo htmlspecialchars($pl['network']); ?>"
+                                                            data-api-id="<?php echo (int)$pl['api_id']; ?>"
+                                                            data-product-id="<?php echo (int)$pl['product_id']; ?>"
+                                                            data-code="<?php echo htmlspecialchars($pl['plan_code']); ?>"
+                                                            data-name="<?php echo htmlspecialchars($pl['plan_name']); ?>"
+                                                            data-smart-price="<?php echo htmlspecialchars((string)$pl['smart_price']); ?>"
+                                                            data-api-price="<?php echo htmlspecialchars((string)$pl['api_price']); ?>"
+                                                            data-days="<?php echo htmlspecialchars((string)$pl['days']); ?>"
+                                                            <?php echo $sel_match ? 'selected' : ''; ?>>
+                                                            <?php echo htmlspecialchars(strtoupper($pl['network']) . ' ' . $pl['data_type_label'] . ' — ' . $pl['plan_name'] . ' (' . $pl['days'] . 'd) · API: ₦' . number_format($pl['smart_price'], 2) . ' / Biz: ₦' . number_format($pl['api_price'], 2)); ?>
+                                                        </option>
+                                                        <?php endforeach; ?>
+                                                    </optgroup>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                                <div id="edOriginalApiPriceHint" class="small text-muted mt-1"></div>
+                                            </div>
+                                            <div class="col-md-5">
+                                                <label class="form-label small fw-bold">Promo Price (₦)</label>
+                                                <input type="number" step="0.01" min="0.01" name="promo_price" id="edPromoPrice" class="form-control" value="<?php echo htmlspecialchars((string)($editing_ad['promo_price'] ?? '')); ?>" placeholder="e.g. 200.00">
+                                            </div>
+                                            <div class="col-md-7">
+                                                <label class="form-label small fw-bold">Apply Promo Override To</label>
+                                                <select name="promo_target_levels" id="edPromoTargetLevels" class="form-select">
+                                                    <?php $ed_lvl = (string)($editing_ad['promo_target_levels'] ?? 'all'); ?>
+                                                    <option value="all" <?php echo $ed_lvl === 'all' ? 'selected' : ''; ?>>All Users (Personal &amp; Business)</option>
+                                                    <option value="smart" <?php echo $ed_lvl === 'smart' ? 'selected' : ''; ?>>Personal / Smart Users Only</option>
+                                                    <option value="api" <?php echo $ed_lvl === 'api' ? 'selected' : ''; ?>>Business / API Users Only</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label small fw-bold">Validity Starts At (Optional)</label>
+                                                <input type="datetime-local" name="promo_starts_at" id="edPromoStarts" class="form-control" value="<?php echo htmlspecialchars($fmt_dt_local($editing_ad['promo_starts_at'] ?? '')); ?>">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label small fw-bold">Validity Expires At <span class="text-danger">*</span></label>
+                                                <input type="datetime-local" name="promo_expires_at" id="edPromoExpires" class="form-control" value="<?php echo htmlspecialchars($fmt_dt_local($editing_ad['promo_expires_at'] ?? '')); ?>">
+                                            </div>
+                                            <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                                <div class="d-flex flex-wrap align-items-center gap-1">
+                                                    <span class="small text-muted me-1">Quick Duration:</span>
+                                                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 promo-dur-btn" data-hours="24">+24h</button>
+                                                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 promo-dur-btn" data-hours="72">+3d</button>
+                                                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 promo-dur-btn" data-hours="168">+7d</button>
+                                                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 promo-dur-btn" data-hours="336">+14d</button>
+                                                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 promo-dur-btn" data-hours="720">+30d</button>
+                                                </div>
+                                                <button type="button" id="btnAutofillDataPromoCopy" class="btn btn-sm btn-outline-primary">
+                                                    <i class="bi bi-magic me-1"></i>Fill Ad Card Copy
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
 
                                 <!-- Color Theme Swatches -->
                                 <label class="form-label small fw-bold text-uppercase">1. Select Design Color Theme</label>
@@ -706,11 +896,16 @@ bc_adm_head($title, array("area" => "admin"));
                     <!-- Saved Ad Designs Library -->
                     <div class="card shadow-sm">
                         <div class="card-body p-4">
-                            <h5 class="fw-bold mb-3"><i class="bi bi-collection-fill text-primary me-2"></i>Saved Ad Designs</h5>
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                <h5 class="fw-bold mb-0"><i class="bi bi-collection-fill text-primary me-2"></i>Saved Ad Designs</h5>
+                                <span class="badge bg-primary bg-opacity-10 text-primary"><?php echo count($active_data_promos); ?> Live Data Promo(s)</span>
+                            </div>
                             <div class="row g-2">
                                 <?php foreach ($ads_list as $ad_item):
                                     $th = $themes[$ad_item['color_theme']] ?? $themes['purple_glow'];
                                     $is_ed = ((int)$ad_item['id'] === (int)$editing_ad['id']);
+                                    $v_stat = bc_promo_ad_validity_status($ad_item);
+                                    $is_dp_item = !empty($ad_item['is_data_promo']);
                                 ?>
                                 <div class="col-md-6">
                                     <div class="ad-lib-item <?php echo $is_ed ? 'is-editing' : ''; ?>">
@@ -720,13 +915,33 @@ bc_adm_head($title, array("area" => "admin"));
                                                 <div class="fw-bold small text-truncate"><?php echo htmlspecialchars((string)$ad_item['title']); ?></div>
                                                 <div class="text-muted" style="font-size:.72rem;"><?php echo htmlspecialchars((string)$ad_item['hero_value']); ?> &middot; <?php echo htmlspecialchars((string)($services_catalogue[$ad_item['target_service']]['label'] ?? $ad_item['target_service'])); ?></div>
                                             </div>
-                                            <span class="badge bg-<?php echo !empty($ad_item['is_active']) ? 'success' : 'secondary'; ?> bg-opacity-10 text-<?php echo !empty($ad_item['is_active']) ? 'success' : 'secondary'; ?>">
-                                                <?php echo !empty($ad_item['is_active']) ? 'Active' : 'Paused'; ?>
+                                            <span class="badge bg-<?php echo $v_stat['badge_class']; ?> bg-opacity-10 text-<?php echo $v_stat['badge_class']; ?>">
+                                                <?php echo htmlspecialchars($v_stat['label']); ?>
                                             </span>
                                         </div>
+                                        <?php if ($is_dp_item): ?>
+                                        <div class="rounded-3 px-2 py-1 mb-2 bg-primary bg-opacity-10 text-primary" style="font-size:.72rem;">
+                                            <div class="fw-bold text-truncate">
+                                                <i class="bi bi-tag-fill me-1"></i><?php echo htmlspecialchars((string)($ad_item['promo_plan_label'] ?: (strtoupper((string)$ad_item['promo_network']) . ' ' . strtoupper((string)$ad_item['promo_data_type']) . ' ' . (string)$ad_item['promo_plan_code']))); ?>
+                                            </div>
+                                            <div>
+                                                Promo: <strong>₦<?php echo number_format((float)$ad_item['promo_price'], 2); ?></strong>
+                                                <?php if (!empty($ad_item['promo_expires_at']) && ($exp_t = strtotime((string)$ad_item['promo_expires_at'])) !== false): ?>
+                                                    &middot; Ends <?php echo htmlspecialchars(date('M j, g:ia', $exp_t)); ?>
+                                                <?php endif; ?>
+                                            </div>
+                                        </div>
+                                        <?php endif; ?>
                                         <div class="d-flex flex-wrap gap-1">
                                             <button type="button" class="btn btn-sm btn-light border edit-ad-btn" data-ad='<?php echo htmlspecialchars(json_encode($ad_item), ENT_QUOTES); ?>'>Edit</button>
                                             <button type="button" class="btn btn-sm btn-outline-primary use-email-ad-btn" data-id="<?php echo (int)$ad_item['id']; ?>" data-subject="<?php echo htmlspecialchars(str_replace("\n", " ", (string)$ad_item['top_headline']), ENT_QUOTES); ?>">Email</button>
+                                            <form method="post" class="d-inline">
+                                                <input type="hidden" name="toggle_ad_id" value="<?php echo (int)$ad_item['id']; ?>">
+                                                <input type="hidden" name="toggle_to" value="<?php echo !empty($ad_item['is_active']) ? '0' : '1'; ?>">
+                                                <button type="submit" name="toggle_promo_ad" class="btn btn-sm btn-outline-<?php echo !empty($ad_item['is_active']) ? 'warning' : 'primary'; ?>">
+                                                    <?php echo !empty($ad_item['is_active']) ? 'Pause' : 'Resume'; ?>
+                                                </button>
+                                            </form>
                                             <form method="post" class="d-inline">
                                                 <input type="hidden" name="display_choice" value="<?php echo (int)$ad_item['id']; ?>">
                                                 <button type="submit" name="save_promo_display" class="btn btn-sm btn-outline-success">Set Live</button>
@@ -765,6 +980,7 @@ bc_adm_head($title, array("area" => "admin"));
                                             <div class="pv-hero" id="pvHero"></div>
                                             <div id="pvSubWrap"></div>
                                             <div class="pv-tag" id="pvTag"></div>
+                                            <div id="pvPromoExpiry" class="d-none" style="display:inline-block;margin-top:6px;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,.32);color:#fef08a;font-size:.66rem;font-weight:800;position:relative;z-index:2;"></div>
                                         </div>
                                     </div>
                                     <div class="pv-cta" id="pvCta"></div>
@@ -956,6 +1172,23 @@ bc_adm_head($title, array("area" => "admin"));
     const edAiGen = document.getElementById('edAiGenerated');
     const edHeading = document.getElementById('editorModeHeading');
 
+    // Data Plan Promo Elements
+    const edIsDataPromo = document.getElementById('edIsDataPromo');
+    const dataPromoFieldsWrap = document.getElementById('dataPromoFieldsWrap');
+    const edPromoPlanSelect = document.getElementById('edPromoPlanSelect');
+    const edPromoDataType = document.getElementById('edPromoDataType');
+    const edPromoNetwork = document.getElementById('edPromoNetwork');
+    const edPromoApiId = document.getElementById('edPromoApiId');
+    const edPromoProductId = document.getElementById('edPromoProductId');
+    const edPromoPlanCode = document.getElementById('edPromoPlanCode');
+    const edPromoPlanLabel = document.getElementById('edPromoPlanLabel');
+    const edPromoPrice = document.getElementById('edPromoPrice');
+    const edPromoTargetLevels = document.getElementById('edPromoTargetLevels');
+    const edPromoStarts = document.getElementById('edPromoStarts');
+    const edPromoExpires = document.getElementById('edPromoExpires');
+    const edOrigHint = document.getElementById('edOriginalApiPriceHint');
+    const pvPromoExpiry = document.getElementById('pvPromoExpiry');
+
     // Live Phone Preview Elements
     const pvSunburst = document.getElementById('pvSunburst');
     const pvCardWrap = document.getElementById('pvCardWrap');
@@ -967,6 +1200,71 @@ bc_adm_head($title, array("area" => "admin"));
     const pvSubWrap = document.getElementById('pvSubWrap');
     const pvTag = document.getElementById('pvTag');
     const pvCta = document.getElementById('pvCta');
+
+    function toLocalInputStr(dtStr) {
+        if (!dtStr) return '';
+        const norm = String(dtStr).trim().replace(' ', 'T');
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(norm)) {
+            return norm.slice(0, 16);
+        }
+        const d = new Date(dtStr);
+        if (isNaN(d.getTime())) return '';
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function syncDataPromoUI() {
+        const on = !!(edIsDataPromo && edIsDataPromo.checked);
+        if (dataPromoFieldsWrap) dataPromoFieldsWrap.classList.toggle('d-none', !on);
+        if (edPromoPlanSelect) edPromoPlanSelect.required = on;
+        if (edPromoPrice) edPromoPrice.required = on;
+        if (edPromoExpires) edPromoExpires.required = on;
+        if (on && edSvc) edSvc.value = 'data';
+
+        const opt = edPromoPlanSelect && edPromoPlanSelect.selectedOptions ? edPromoPlanSelect.selectedOptions[0] : null;
+        if (opt && opt.value) {
+            edPromoDataType.value = opt.dataset.dtype || '';
+            edPromoNetwork.value = opt.dataset.network || '';
+            edPromoApiId.value = opt.dataset.apiId || '0';
+            edPromoProductId.value = opt.dataset.productId || '0';
+            edPromoPlanCode.value = opt.dataset.code || '';
+            edPromoPlanLabel.value = `${(opt.dataset.network || '').toUpperCase()} ${opt.dataset.dlabel || ''} ${opt.dataset.name || ''}`.trim();
+            if (edOrigHint) {
+                const sp = Number(opt.dataset.smartPrice || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                const ap = Number(opt.dataset.apiPrice || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                edOrigHint.innerHTML = `Original API Pricing &mdash; Personal: <strong>₦${sp}</strong> &middot; Business: <strong>₦${ap}</strong> (${opt.dataset.days || '30'} days)`;
+            }
+        } else if (edOrigHint) {
+            edOrigHint.textContent = '';
+        }
+        renderLivePreview();
+    }
+
+    function autofillCopyFromDataPromo() {
+        const opt = edPromoPlanSelect && edPromoPlanSelect.selectedOptions ? edPromoPlanSelect.selectedOptions[0] : null;
+        if (!opt || !opt.value) return;
+        const net = (opt.dataset.network || '').toUpperCase();
+        const name = (opt.dataset.name || '').trim();
+        const dlabel = (opt.dataset.dlabel || 'Data').trim();
+        const promoNum = Number(edPromoPrice.value || 0);
+        const origNum = Number(opt.dataset.smartPrice || 0);
+        const priceStr = promoNum > 0
+            ? ('₦' + promoNum.toLocaleString('en-NG', { maximumFractionDigits: 2 }))
+            : ('₦' + origNum.toLocaleString('en-NG', { maximumFractionDigits: 2 }));
+
+        const shortOffer = (name.match(/\b\d+(?:\.\d+)?\s*(?:MB|GB|TB)\b/i) || [name])[0].toUpperCase();
+        edTitle.value = `${net} ${shortOffer} Promo (${dlabel})`;
+        edSvc.value = 'data';
+        edBadge.value = `${net} Promo Deal`;
+        edHero.value = shortOffer.slice(0, 14);
+        edSub.value = priceStr;
+        edHead.value = `${net} ${shortOffer}\nFor ${priceStr}`;
+        edTag.value = origNum > 0 && promoNum > 0 && promoNum < origNum
+            ? `Was ₦${origNum.toLocaleString('en-NG', { maximumFractionDigits: 0 })} · Limited Promo`
+            : `${dlabel} · ${opt.dataset.days || '30'} Days`;
+        edCta.value = 'Buy Promo Now';
+        renderLivePreview();
+    }
 
     function renderLivePreview() {
         const t = THEMES[edColor.value] || THEMES.purple_glow;
@@ -1019,6 +1317,17 @@ bc_adm_head($title, array("area" => "admin"));
         }
 
         pvTag.textContent = edTag.value || '';
+        if (pvPromoExpiry) {
+            const showExp = !!(edIsDataPromo && edIsDataPromo.checked && edPromoExpires && edPromoExpires.value);
+            if (showExp) {
+                const d = new Date(edPromoExpires.value);
+                pvPromoExpiry.textContent = isNaN(d.getTime()) ? '' : ('Valid until ' + d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+                pvPromoExpiry.classList.toggle('d-none', pvPromoExpiry.textContent === '');
+            } else {
+                pvPromoExpiry.textContent = '';
+                pvPromoExpiry.classList.add('d-none');
+            }
+        }
         pvCta.textContent = edCta.value || 'Explore Now';
         pvCta.style.background = `linear-gradient(180deg, ${t.cta_start} 0%, ${t.cta_end} 100%)`;
         pvCta.style.color = t.cta_text;
@@ -1037,6 +1346,36 @@ bc_adm_head($title, array("area" => "admin"));
     [edHead, edBadge, edHero, edSub, edTag, edCta].forEach(el => {
         if (el) el.addEventListener('input', renderLivePreview);
     });
+    if (edIsDataPromo) edIsDataPromo.addEventListener('change', syncDataPromoUI);
+    if (edPromoPlanSelect) edPromoPlanSelect.addEventListener('change', function () {
+        syncDataPromoUI();
+        if (Number(edAdId.value) === 0 && edPromoPlanSelect.value) {
+            autofillCopyFromDataPromo();
+        }
+    });
+    if (edPromoPrice) edPromoPrice.addEventListener('input', function () {
+        if (edIsDataPromo && edIsDataPromo.checked && Number(edAdId.value) === 0 && edPromoPlanSelect.value) {
+            autofillCopyFromDataPromo();
+        }
+    });
+    if (edPromoExpires) edPromoExpires.addEventListener('input', renderLivePreview);
+
+    document.querySelectorAll('.promo-dur-btn').forEach(btn => {
+        btn.addEventListener('click', function () {
+            const hrs = Number(btn.dataset.hours || 24);
+            const baseDate = (edPromoStarts && edPromoStarts.value) ? new Date(edPromoStarts.value) : new Date();
+            const start = isNaN(baseDate.getTime()) ? new Date() : baseDate;
+            if (edPromoStarts && !edPromoStarts.value) {
+                edPromoStarts.value = toLocalInputStr(start);
+            }
+            const end = new Date(start.getTime() + hrs * 3600 * 1000);
+            if (edPromoExpires) edPromoExpires.value = toLocalInputStr(end);
+            renderLivePreview();
+        });
+    });
+
+    const btnAutofillPromo = document.getElementById('btnAutofillDataPromoCopy');
+    if (btnAutofillPromo) btnAutofillPromo.addEventListener('click', autofillCopyFromDataPromo);
 
     function loadAdIntoEditor(ad) {
         edAdId.value = ad.id || 0;
@@ -1051,10 +1390,40 @@ bc_adm_head($title, array("area" => "admin"));
         edCta.value = ad.cta_text || 'Explore Now';
         edActive.checked = (ad.is_active === undefined || Number(ad.is_active) === 1);
         edHeading.textContent = Number(ad.id) > 0 ? ('Edit Ad #' + ad.id) : 'Create New Ad Design';
+
+        if (edIsDataPromo) {
+            const isDp = Number(ad.is_data_promo || 0) === 1;
+            edIsDataPromo.checked = isDp;
+            edPromoDataType.value = ad.promo_data_type || '';
+            edPromoNetwork.value = ad.promo_network || '';
+            edPromoApiId.value = ad.promo_api_id || 0;
+            edPromoProductId.value = ad.promo_product_id || 0;
+            edPromoPlanCode.value = ad.promo_plan_code || '';
+            edPromoPlanLabel.value = ad.promo_plan_label || '';
+            edPromoPrice.value = (ad.promo_price !== null && ad.promo_price !== undefined && ad.promo_price !== '') ? ad.promo_price : '';
+            edPromoTargetLevels.value = ad.promo_target_levels || 'all';
+            edPromoStarts.value = toLocalInputStr(ad.promo_starts_at || '');
+            edPromoExpires.value = toLocalInputStr(ad.promo_expires_at || '');
+            if (isDp && edPromoPlanSelect) {
+                const targetKey = `${String(ad.promo_data_type || '').toLowerCase()}|${String(ad.promo_network || '').toLowerCase()}|${String(ad.promo_plan_code || '').toLowerCase()}|${Number(ad.promo_api_id || 0)}`;
+                let matched = false;
+                for (let i = 0; i < edPromoPlanSelect.options.length; i++) {
+                    if (edPromoPlanSelect.options[i].value === targetKey) {
+                        edPromoPlanSelect.selectedIndex = i;
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched) edPromoPlanSelect.value = '';
+            } else if (edPromoPlanSelect) {
+                edPromoPlanSelect.value = '';
+            }
+        }
+
         document.querySelectorAll('.theme-swatch-btn').forEach(b => {
             b.classList.toggle('active', b.dataset.theme === edColor.value);
         });
-        renderLivePreview();
+        syncDataPromoUI();
     }
 
     document.querySelectorAll('.edit-ad-btn').forEach(btn => {
@@ -1079,11 +1448,39 @@ bc_adm_head($title, array("area" => "admin"));
             tagline: 'Available on web & app',
             cta_text: 'Grab Offer',
             target_service: 'data',
+            is_data_promo: 0,
             is_active: 1
         });
     });
 
-    renderLivePreview();
+    const btnNewDataPromoAd = document.getElementById('btnNewDataPromoAd');
+    if (btnNewDataPromoAd) {
+        btnNewDataPromoAd.addEventListener('click', function () {
+            edAiGen.value = '0';
+            const now = new Date();
+            const exp = new Date(now.getTime() + 7 * 24 * 3600 * 1000);
+            loadAdIntoEditor({
+                id: 0,
+                title: 'Data Plan Promo',
+                color_theme: 'purple_glow',
+                top_headline: 'Hot Data Promo\nLimited Offer!',
+                badge_label: 'Data Promo',
+                hero_value: 'DATA DEAL',
+                sub_value: 'Special Price',
+                tagline: 'Limited time promo',
+                cta_text: 'Buy Promo Now',
+                target_service: 'data',
+                is_data_promo: 1,
+                promo_target_levels: 'all',
+                promo_starts_at: toLocalInputStr(now),
+                promo_expires_at: toLocalInputStr(exp),
+                is_active: 1
+            });
+            document.getElementById('dataPromoSection').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+    }
+
+    syncDataPromoUI();
 
     // AI Suggest & Generate Concise Ad
     const btnAiSuggest = document.getElementById('btnAiSuggestAd');

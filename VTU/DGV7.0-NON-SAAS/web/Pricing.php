@@ -3,6 +3,9 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-config.php");
     include_once(__DIR__ . "/../func/bc-intl-airtime.php");
+    if (is_file(__DIR__ . "/../func/bc-promo-ads.php")) {
+        include_once(__DIR__ . "/../func/bc-promo-ads.php");
+    }
     $vid = $get_logged_user_details["vendor_id"] ?? resolveVendorID();
 
     if(isset($_POST["regenerate"]) && isset($_SESSION["user_session"])){
@@ -249,14 +252,25 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                     while(($d1 = mysqli_fetch_assoc($q1)) && ($d3 = mysqli_fetch_assoc($q3))){
                         $__bc_q = mysqli_query($connection_server, "SELECT api_type FROM sas_apis WHERE id='".$d1["api_id"]."' LIMIT 1"); $api_info = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
                         $descriptive_name = !empty($d1["val_4"]) ? $d1["val_4"] : $d1["val_1"];
-                        $type_display = strtoupper(str_replace("-", " ", $api_info["api_type"] ?? 'DATA'));
+                        $dtype_slug = (string)($api_info["api_type"] ?? '');
+                        $type_display = strtoupper(str_replace("-", " ", $dtype_slug ?: 'DATA'));
+                        $p1_base = (float)$d1["val_2"];
+                        $p3_base = (float)$d3["val_2"];
+                        $p1_res = ($dtype_slug !== '' && function_exists('bc_promo_resolve_data_plan_price')) ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, $dtype_slug, (string)$pname, (string)$d1["val_1"], $p1_base, 1, (int)$d1["api_id"]) : ['is_promo' => false, 'effective_price' => $p1_base];
+                        $p3_res = ($dtype_slug !== '' && function_exists('bc_promo_resolve_data_plan_price')) ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, $dtype_slug, (string)$pname, (string)$d1["val_1"], $p3_base, 3, (int)$d1["api_id"]) : ['is_promo' => false, 'effective_price' => $p3_base];
+                        $p1_cell = !empty($p1_res['is_promo'])
+                            ? ('₦'.number_format((float)$p1_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p1_base, 2).'</del>')
+                            : ('₦'.number_format($p1_base, 2));
+                        $p3_cell = !empty($p3_res['is_promo'])
+                            ? ('₦'.number_format((float)$p3_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p3_base, 2).'</del>')
+                            : ('₦'.number_format($p3_base, 2));
                         $product_tr_list .= '<tr>
                                 <td class="fw-bold"><i class="bi bi-wifi text-success me-2"></i>Internet Data</td>
                                 <td><span class="badge bg-secondary">'.strtoupper($pname).'</span></td>
                                 <td class="small fw-semibold text-muted">'.$type_display.'</td>
                                 <td class="fw-bold text-dark">'.str_replace("_", " ", $descriptive_name).'</td>
-                                <td class="fw-bold text-primary">₦'.number_format($d1["val_2"], 2).'</td>
-                                <td class="fw-bold text-success">₦'.number_format($d3["val_2"], 2).'</td>
+                                <td class="fw-bold text-primary">'.$p1_cell.'</td>
+                                <td class="fw-bold text-success">'.$p3_cell.'</td>
                             </tr>';
                     }
                 }
@@ -286,15 +300,24 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
 
                 while($q && ($row = mysqli_fetch_assoc($q))){
                     $descriptive_name = !empty($row["val_4"]) ? $row["val_4"] : $row["val_1"];
-                    $p3 = ($row["p3"] !== null && $row["p3"] !== '') ? $row["p3"] : $row["p1"];
+                    $p1_base = (float)$row["p1"];
+                    $p3_base = (float)(($row["p3"] !== null && $row["p3"] !== '') ? $row["p3"] : $row["p1"]);
                     $validity = !empty($row["val_3"]) ? $row["val_3"] . ' Days' : 'Direct Data';
+                    $p1_res = function_exists('bc_promo_resolve_data_plan_price') ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, 'dd-data', (string)$pname, (string)$row["val_1"], $p1_base, 1, (int)$api_id) : ['is_promo' => false, 'effective_price' => $p1_base];
+                    $p3_res = function_exists('bc_promo_resolve_data_plan_price') ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, 'dd-data', (string)$pname, (string)$row["val_1"], $p3_base, 3, (int)$api_id) : ['is_promo' => false, 'effective_price' => $p3_base];
+                    $p1_cell = !empty($p1_res['is_promo'])
+                        ? ('₦'.number_format((float)$p1_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p1_base, 2).'</del>')
+                        : ('₦'.number_format($p1_base, 2));
+                    $p3_cell = !empty($p3_res['is_promo'])
+                        ? ('₦'.number_format((float)$p3_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p3_base, 2).'</del>')
+                        : ('₦'.number_format($p3_base, 2));
                     $product_tr_list .= '<tr>
                             <td class="fw-bold"><i class="bi bi-lightning-charge text-info me-2"></i>Direct Data</td>
                             <td><span class="badge bg-secondary">'.strtoupper($pname).'</span></td>
                             <td class="fw-bold text-dark">'.htmlspecialchars(str_replace("_", " ", $descriptive_name), ENT_QUOTES, 'UTF-8').'</td>
                             <td class="text-muted small">'.htmlspecialchars($validity, ENT_QUOTES, 'UTF-8').'</td>
-                            <td class="fw-bold text-primary">₦'.number_format((float)$row["p1"], 2).'</td>
-                            <td class="fw-bold text-success">₦'.number_format((float)$p3, 2).'</td>
+                            <td class="fw-bold text-primary">'.$p1_cell.'</td>
+                            <td class="fw-bold text-success">'.$p3_cell.'</td>
                         </tr>';
                 }
             }

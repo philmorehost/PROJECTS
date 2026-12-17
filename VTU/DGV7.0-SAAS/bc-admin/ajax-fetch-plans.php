@@ -678,19 +678,55 @@ try {
             throw new Error(bc_hdk_provider_label($gateway_host) . " API key is not configured for " . strtoupper($api_type_map[$type]) . ".");
         }
         $hdk_fetch = bc_hdk_fetch_network_plans($api_row['api_base_url'], $api_row['api_key'], $network, $type);
-        if (!$hdk_fetch['success']) {
-            throw new Error($hdk_fetch['error'] ?: ("Failed to fetch plans from " . bc_hdk_provider_label($api_row['api_base_url'])));
-        }
-        $plans = $hdk_fetch['plans'];
-        if (empty($plans)) {
-            $all_bucket_fetch = bc_hdk_fetch_network_plans($api_row['api_base_url'], $api_row['api_key'], $network, 'all');
-            if (!empty($all_bucket_fetch['plans'])) {
-                $avail_buckets = array_values(array_unique(array_map(function($x) { return strtoupper((string)$x['bucket']); }, $all_bucket_fetch['plans'])));
-                throw new Error("No " . strtoupper($type) . " plans found for " . strtoupper($network) . " on " . bc_hdk_provider_label($api_row['api_base_url']) . " (available buckets for this network: " . implode(', ', $avail_buckets) . ").");
+        $hdk_label = bc_hdk_provider_label($api_row['api_base_url']);
+        $hdk_fallback_load = function() use (&$plans, $api_type_map, $type, $api_row, $network) {
+            require_once __DIR__ . "/../func/bc-gateway-plan-parser.php";
+            $gw_path = bc_gateway_resolve_file($api_type_map[$type], $api_row['api_base_url']);
+            $embedded = $gw_path ? bc_gateway_parse_plan_codes($gw_path, $network) : false;
+            if (is_array($embedded) && !empty($embedded)) {
+                foreach ($embedded as $plan_code => $internal_id) {
+                    if (trim((string)$internal_id) === '' && trim((string)$plan_code) === '') continue;
+                    $plans[] = [
+                        'name'  => strtoupper($network) . ' ' . strtoupper(str_replace(['_', '-'], ' ', $plan_code)),
+                        'code'  => $plan_code,
+                        'price' => 0,
+                        'days'  => extractDays($plan_code)
+                    ];
+                }
+                return !empty($plans);
             }
-            throw new Error("No " . strtoupper($type) . " plans returned for " . strtoupper($network) . " from " . bc_hdk_provider_label($api_row['api_base_url']) . ".");
+            return false;
+        };
+
+        if (!$hdk_fetch['success']) {
+            $hdk_err = $hdk_fetch['error'] ?: ("Failed to fetch plans from " . $hdk_label);
+            $hdk_http = (int)($hdk_fetch['http_code'] ?? 0);
+            if (!in_array($hdk_http, [401, 403], true) && $hdk_fallback_load()) {
+                $fetch_note = "$hdk_label live catalogue failed ($hdk_err); loaded bundled gateway plan codes instead (enter selling prices manually, or add custom Plan IDs in Product Installation).";
+            } else {
+                throw new Error($hdk_err . " — You can add plans manually in the Product Installation card using the Plan ID from your provider dashboard.");
+            }
+        } else {
+            $plans = $hdk_fetch['plans'];
+            if (empty($plans)) {
+                $all_bucket_fetch = bc_hdk_fetch_network_plans($api_row['api_base_url'], $api_row['api_key'], $network, 'all');
+                if (!empty($all_bucket_fetch['plans'])) {
+                    $avail_buckets = array_values(array_unique(array_map(function($x) { return strtoupper((string)$x['bucket']); }, $all_bucket_fetch['plans'])));
+                    if ($hdk_fallback_load()) {
+                        $fetch_note = "No live " . strtoupper($type) . " plans found for " . strtoupper($network) . " on $hdk_label (available buckets: " . implode(', ', $avail_buckets) . "); loaded bundled gateway plan codes instead.";
+                    } else {
+                        throw new Error("No " . strtoupper($type) . " plans found for " . strtoupper($network) . " on " . $hdk_label . " (available buckets for this network: " . implode(', ', $avail_buckets) . "). You can add plans manually in Product Installation.");
+                    }
+                } elseif ($hdk_fallback_load()) {
+                    $fetch_note = "No live " . strtoupper($type) . " plans returned for " . strtoupper($network) . " from $hdk_label; loaded bundled gateway plan codes instead.";
+                } else {
+                    throw new Error("No " . strtoupper($type) . " plans returned for " . strtoupper($network) . " from " . $hdk_label . ". You can add plans manually in Product Installation.");
+                }
+            } else {
+                $used_ep = !empty($hdk_fetch['endpoint']) ? $hdk_fetch['endpoint'] : '/api/get/network/';
+                $fetch_note = "Live plans and prices loaded from " . $hdk_label . " ($used_ep).";
+            }
         }
-        $fetch_note = "Live plans and prices loaded from " . bc_hdk_provider_label($api_row['api_base_url']) . " (/api/get/network/).";
     } elseif (($gateway === 'naijaresultpins' || stripos($gateway_host, 'naijaresultpins') !== false) && $type === 'exam') {
         // Live fetch of available exam card types from NaijaResultPins API
         // GET https://www.naijaresultpins.com/api/v1 returns card types list

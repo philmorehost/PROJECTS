@@ -25,6 +25,9 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 // Plate app shell: one shared chrome for the signed-in console.
 include_once(__DIR__ . "/../func/bc-plate-app.php");
 include_once(__DIR__ . "/../func/bc-vtu-shell.php");
+if (is_file(__DIR__ . "/../func/bc-promo-ads.php")) {
+    include_once(__DIR__ . "/../func/bc-promo-ads.php");
+}
 bc_app_head("Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_site_details["site_title"]));
 ?>
 <style data-pkx="page-redesign">
@@ -132,8 +135,15 @@ bc_app_head("Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_
                                 $dtype = $row['api_type'];
                                 $cat = $pname . "-" . $dtype;
                                 $descriptive_name = !empty($row["val_4"]) ? $row["val_4"] : str_replace("_", " ", $row["val_1"]);
-                                $label = strtoupper($pname) . " " . strtoupper(str_replace("-", " ", $dtype)) . " " . $descriptive_name . " @ ₦" . number_format($row["val_2"], 2) . " (" . $row["val_3"] . " days)";
-                                echo '<option product-category="'.$cat.'" data-price="'.htmlspecialchars((string)$row["val_2"], ENT_QUOTES, 'UTF-8').'" value="'.$row["val_1"].'" hidden>'.$label.'</option>';
+                                $base_price = (float)$row["val_2"];
+                                $promo_res = function_exists('bc_promo_resolve_data_plan_price')
+                                    ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, (string)$dtype, (string)$pname, (string)$row["val_1"], $base_price, (int)($get_logged_user_details["account_level"] ?? 1), (int)($row["api_id"] ?? 0))
+                                    : ['is_promo' => false, 'effective_price' => $base_price, 'original_price' => $base_price];
+                                $eff_price = (float)$promo_res['effective_price'];
+                                $promo_suffix = !empty($promo_res['is_promo']) ? (' [PROMO - Was ₦' . number_format($base_price, 2) . ']') : '';
+                                $label = strtoupper($pname) . " " . strtoupper(str_replace("-", " ", $dtype)) . " " . $descriptive_name . " @ ₦" . number_format($eff_price, 2) . $promo_suffix . " (" . $row["val_3"] . " days)";
+                                $extra_attrs = !empty($promo_res['is_promo']) ? ' data-promo="1" data-original-price="' . htmlspecialchars((string)$base_price, ENT_QUOTES, 'UTF-8') . '"' : '';
+                                echo '<option product-category="'.$cat.'" data-price="'.htmlspecialchars((string)$eff_price, ENT_QUOTES, 'UTF-8').'"'.$extra_attrs.' value="'.$row["val_1"].'" hidden>'.$label.'</option>';
                             }
                         }
                     } elseif (!empty($plans_sql_parts)) {
@@ -158,8 +168,38 @@ bc_app_head("Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_
         </form>    
       </div>
 
-      <?php if ($repeat_phone_prefill !== ''): ?>
-      <script>setTimeout(function(){ if(typeof tickDataCarrier==='function') tickDataCarrier(); }, 60);</script>
+      <?php
+      $__promo_type_prefill = trim(strip_tags((string)($_GET['promo_type'] ?? '')));
+      $__promo_plan_prefill = trim(strip_tags((string)($_GET['promo_plan'] ?? '')));
+      if ($repeat_phone_prefill !== '' || $__promo_type_prefill !== ''): ?>
+      <script>
+      setTimeout(function(){
+          var pType = <?php echo json_encode($__promo_type_prefill); ?>;
+          var pPlan = <?php echo json_encode($__promo_plan_prefill); ?>;
+          if (pType) {
+              var dtEl = document.getElementById('internet-data-type');
+              if (dtEl) {
+                  for (var i = 0; i < dtEl.options.length; i++) {
+                      if (dtEl.options[i].value === pType) { dtEl.selectedIndex = i; break; }
+                  }
+              }
+          }
+          if (typeof tickDataCarrier === 'function') tickDataCarrier();
+          if (pPlan) {
+              var amtEl = document.getElementById('product-amount');
+              if (amtEl) {
+                  for (var j = 0; j < amtEl.options.length; j++) {
+                      if (amtEl.options[j].value.toLowerCase() === pPlan.toLowerCase()) {
+                          amtEl.selectedIndex = j;
+                          break;
+                      }
+                  }
+              }
+              if (typeof tickDataCarrier === 'function') tickDataCarrier();
+              if (typeof window.vtuUpdatePricePreview === 'function') window.vtuUpdatePricePreview();
+          }
+      }, 60);
+      </script>
       <?php endif; ?>
       <?php bc_vtu_shell_close('data', false); ?>
 </section>

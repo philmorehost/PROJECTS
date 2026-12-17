@@ -230,22 +230,36 @@ if (!$ai->isModelCompatible($model_to_use)) {
 }
 
 // --- ACTION: Get Data Plans for prompt refinement ---
+if (is_file(__DIR__ . "/../func/bc-promo-ads.php")) {
+    include_once(__DIR__ . "/../func/bc-promo-ads.php");
+}
 $data_plans_ctx = [];
 $acc_lvl = $get_logged_user_details['account_level'] ?? 1;
 $acc_lvl_tables = [1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values"];
 $price_table = $acc_lvl_tables[$acc_lvl] ?? "sas_api_parameter_values";
 
 $dp_q = mysqli_query($connection_server, "
-    SELECT p.product_name, pr.val_1, pr.val_4, pr.val_2
+    SELECT p.product_name, a.api_type, pr.api_id, pr.val_1, pr.val_4, pr.val_2
     FROM $price_table pr
     JOIN sas_products p ON p.id = pr.product_id
+    JOIN sas_apis a ON a.id = pr.api_id
     WHERE pr.vendor_id = '$safe_vid' AND pr.status = 1 AND pr.val_2 > 0
+      AND a.api_type IN ('sme-data','cg-data','dd-data','shared-data')
     LIMIT 100
 ");
 if ($dp_q) {
     while($dp_row = mysqli_fetch_assoc($dp_q)) {
         $p_name = !empty($dp_row['val_4']) ? $dp_row['val_4'] : $dp_row['val_1'];
-        $data_plans_ctx[] = strtoupper($dp_row['product_name']) . " " . $p_name . " (N" . $dp_row['val_2'] . ")";
+        $eff_p = (float)$dp_row['val_2'];
+        $promo_tag = '';
+        if (function_exists('bc_promo_resolve_data_plan_price')) {
+            $pr = bc_promo_resolve_data_plan_price($connection_server, (int)$safe_vid, (string)$dp_row['api_type'], (string)$dp_row['product_name'], (string)$dp_row['val_1'], $eff_p, (int)$acc_lvl, (int)$dp_row['api_id']);
+            if (!empty($pr['is_promo'])) {
+                $eff_p = (float)$pr['effective_price'];
+                $promo_tag = ' [PROMO from N' . $dp_row['val_2'] . ']';
+            }
+        }
+        $data_plans_ctx[] = strtoupper($dp_row['product_name']) . " " . $p_name . " (N" . $eff_p . ")" . $promo_tag;
     }
 }
 $context_data['current_data_prices'] = $data_plans_ctx;

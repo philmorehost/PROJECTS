@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../bc-vtu-runtime.php';
-$data_service_provider_alter_code = array("mtn" => "mtn", "airtel" => "airtel", "9mobile" => "9mobile");
+$data_service_provider_alter_code = array("mtn" => "mtn", "airtel" => "airtel", "glo" => "glo", "9mobile" => "9mobile");
 if (in_array($product_name, array_keys($data_service_provider_alter_code))) {
  if ($product_name == "mtn") {
   $net_id = "01";
@@ -21,11 +21,12 @@ if (in_array($product_name, array_keys($data_service_provider_alter_code))) {
    }
   }
  }
- if (in_array($quantity, array_keys($web_data_size_array))) {
+ $resolved_plan_code = bc_vtu_resolve_data_plan_code($quantity, $web_data_size_array);
+  if ($resolved_plan_code !== "") {
 
   $clubkonnect_reference = substr(date("YmdHis") . rand(111, 999), 0, 15);
   $explode_clubkonnect_apikey = array_filter(explode(":", trim($api_detail["api_key"])));
-  $curl_url = "https://www.nellobytesystems.com/APIDatabundleV1.asp?UserID=" . urlencode($explode_clubkonnect_apikey[0]) . "&APIKey=" . urlencode($explode_clubkonnect_apikey[1]) . "&MobileNetwork=" . urlencode($net_id) . "&DataPlan=" . urlencode($web_data_size_array[$quantity]) . "&MobileNumber=" . urlencode($phone_no) . "&RequestID=" . urlencode($clubkonnect_reference);
+  $curl_url = "https://www.nellobytesystems.com/APIDatabundleV1.asp?UserID=" . urlencode($explode_clubkonnect_apikey[0]) . "&APIKey=" . urlencode($explode_clubkonnect_apikey[1]) . "&MobileNetwork=" . urlencode($net_id) . "&DataPlan=" . urlencode($resolved_plan_code) . "&MobileNumber=" . urlencode($phone_no) . "&RequestID=" . urlencode($clubkonnect_reference);
   $curl_request = curl_init($curl_url);
   curl_setopt($curl_request, CURLOPT_HTTPGET, true);
   curl_setopt($curl_request, CURLOPT_RETURNTRANSFER, true);

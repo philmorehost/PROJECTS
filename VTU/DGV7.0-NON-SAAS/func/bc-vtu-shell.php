@@ -676,6 +676,8 @@ if (!function_exists('bc_vtu_shell_close')) {
                 box.classList.remove('is-visible', 'is-low-bal');
                 return;
             }
+            var origPrice = opt ? Number(opt.getAttribute('data-original-price') || 0) : 0;
+            var isPromo = opt && opt.getAttribute('data-promo') === '1' && origPrice > 0;
             var count = 1;
             if (IS_BULK) {
                 var fEl = document.getElementById('filtered-phone-number');
@@ -686,7 +688,8 @@ if (!function_exists('bc_vtu_shell_close')) {
             var low = total > bal;
             box.classList.toggle('is-low-bal', low);
             box.classList.add('is-visible');
-            box.innerHTML = '<span><i class="bi bi-receipt me-1"></i>You pay: <strong>' + fmtNaira(total) + '</strong>' + (IS_BULK && count > 1 ? ' (' + fmtNaira(price) + ' × ' + count + ')' : '') + '</span>'
+            var promoNote = isPromo ? (' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small">' + fmtNaira(origPrice * count) + '</del>') : '';
+            box.innerHTML = '<span><i class="bi bi-receipt me-1"></i>You pay: <strong>' + fmtNaira(total) + '</strong>' + promoNote + (IS_BULK && count > 1 ? ' (' + fmtNaira(price) + ' × ' + count + ')' : '') + '</span>'
                 + (low ? '<a href="Fund.php" class="text-danger fw-bold text-decoration-underline">Low balance (' + fmtNaira(bal) + ') · Fund</a>' : '<span class="small">Wallet OK</span>');
             return;
         }

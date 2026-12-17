@@ -100,7 +100,7 @@ if ($force_pin === 1 && $pin === '') {
 $lvl = (int)($get_logged_user_details['account_level'] ?? 1);
 $acc_level_table_name = ($lvl === 3) ? 'sas_api_parameter_values' : 'sas_smart_parameter_values';
 
-$resolve_plan_code = function ($api_id, $product_id, $amt, $desc_hint, $svc_type = '', $svc_prod = '') use ($connection_server, $vid, $acc_level_table_name) {
+$resolve_plan_code = function ($api_id, $product_id, $amt, $desc_hint, $svc_type = '', $svc_prod = '') use ($connection_server, $vid, $acc_level_table_name, $lvl) {
     $aid = (int)$api_id;
     $pid = (int)$product_id;
     $svc_tables = [
@@ -136,8 +136,16 @@ $resolve_plan_code = function ($api_id, $product_id, $amt, $desc_hint, $svc_type
     }
     if (!$q_plans) return '';
     $matches = [];
+    $is_data_svc = in_array($svc_type, ['sme-data', 'cg-data', 'dd-data', 'shared-data'], true);
     while ($r = mysqli_fetch_assoc($q_plans)) {
-        if (abs((float)$r['val_2'] - (float)$amt) < 0.01) {
+        $matched = abs((float)$r['val_2'] - (float)$amt) < 0.01;
+        if (!$matched && $is_data_svc && function_exists('bc_promo_resolve_data_plan_price')) {
+            $pr = bc_promo_resolve_data_plan_price($connection_server, (int)$vid, (string)$svc_type, (string)$svc_prod, (string)$r['val_1'], (float)$r['val_2'], (int)$lvl, (int)$aid);
+            if (!empty($pr['is_promo']) && abs((float)$pr['effective_price'] - (float)$amt) < 0.01) {
+                $matched = true;
+            }
+        }
+        if ($matched) {
             $matches[] = $r;
         }
     }

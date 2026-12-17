@@ -21,7 +21,8 @@ if (in_array($product_name, array_keys($data_service_provider_alter_code))) {
    }
   }
  }
- if (in_array($quantity, array_keys($web_data_size_array))) {
+ $resolved_plan_code = bc_vtu_resolve_data_plan_code($quantity, $web_data_size_array);
+  if ($resolved_plan_code !== "") {
   $curl_url = bc_vtu_provider_url($api_detail["api_base_url"], "/api/data/");
   $curl_request = curl_init($curl_url);
   curl_setopt($curl_request, CURLOPT_POST, true);
@@ -35,7 +36,7 @@ if (in_array($product_name, array_keys($data_service_provider_alter_code))) {
    "Content-Type: application/json",
   );
   curl_setopt($curl_request, CURLOPT_HTTPHEADER, $curl_http_headers);
-  $curl_postfields_data = json_encode(array("network" => $net_id, "plan" => $web_data_size_array[$quantity], "mobile_number" => $phone_no, "Ported_number" => true), true);
+  $curl_postfields_data = json_encode(array("network" => $net_id, "plan" => $resolved_plan_code, "mobile_number" => $phone_no, "Ported_number" => true), true);
   curl_setopt($curl_request, CURLOPT_POSTFIELDS, $curl_postfields_data);
   $curl_result = bc_vtu_curl_exec($curl_request);
   $curl_json_result = json_decode($curl_result, true);

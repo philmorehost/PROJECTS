@@ -3,6 +3,9 @@ require_once __DIR__ . '/../../func/bc-secure-session.php';
  bc_secure_session_start();
 header("Content-Type: application/json");
 include_once("../../func/bc-connect.php");
+if (is_file("../../func/bc-promo-ads.php")) {
+    include_once("../../func/bc-promo-ads.php");
+}
 
 $input = json_decode(file_get_contents('php://input'), true);
 if (empty($input)) {
@@ -67,16 +70,27 @@ $response_data = [
 ];
 
 // Helper to fetch plans
-function fetchCategoryPlans($vid, $acc_table, $api_type) {
+function fetchCategoryPlans($vid, $acc_table, $api_type, $acc_level = 1) {
     global $connection_server;
     $plans = [];
-    $q = "SELECT p.product_name, v.val_1 as code, v.val_2 as price, v.val_3 as validity, v.val_4 as display_name
+    $is_data = in_array($api_type, ['sme-data', 'cg-data', 'dd-data', 'shared-data'], true);
+    $q = "SELECT p.product_name, v.api_id, v.val_1 as code, v.val_2 as price, v.val_3 as validity, v.val_4 as display_name
           FROM $acc_table v
           JOIN sas_products p ON v.product_id = p.id AND v.vendor_id = p.vendor_id
           JOIN sas_apis a ON v.api_id = a.id AND v.vendor_id = a.vendor_id
           WHERE v.vendor_id='$vid' AND a.api_type='$api_type' AND p.status=1 AND a.status=1 AND v.status=1";
     $res = mysqli_query($connection_server, $q);
     while($row = mysqli_fetch_assoc($res)) {
+        if ($is_data && is_numeric($row['price']) && function_exists('bc_promo_resolve_data_plan_price')) {
+            $pr = bc_promo_resolve_data_plan_price($connection_server, (int)$vid, (string)$api_type, (string)$row['product_name'], (string)$row['code'], (float)$row['price'], (int)$acc_level, (int)$row['api_id']);
+            if (!empty($pr['is_promo'])) {
+                $row['original_price'] = $row['price'];
+                $row['price'] = (string)$pr['effective_price'];
+                $row['is_promo'] = true;
+                $row['promo_expires_at'] = $pr['expires_at'];
+            }
+        }
+        unset($row['api_id']);
         $plans[] = $row;
     }
     return $plans;
@@ -91,7 +105,7 @@ if (in_array('data', $services)) {
     ];
     foreach ($data_plan_categories as $category => $type) {
         if (isServiceEnabled($type, $vendor_id)) {
-            $response_data['plans']['data'][$category] = fetchCategoryPlans($vendor_id, $acc_table, $type);
+            $response_data['plans']['data'][$category] = fetchCategoryPlans($vendor_id, $acc_table, $type, (int)$acc_level);
         }
     }
 }

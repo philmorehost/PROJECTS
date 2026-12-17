@@ -65,6 +65,9 @@ if (isset($_POST["buy-data"])) {
 // Plate app shell: one shared chrome for the signed-in console.
 include_once(__DIR__ . "/../func/bc-plate-app.php");
 include_once(__DIR__ . "/../func/bc-vtu-shell.php");
+if (is_file(__DIR__ . "/../func/bc-promo-ads.php")) {
+    include_once(__DIR__ . "/../func/bc-promo-ads.php");
+}
 bc_app_head("Bulk Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_site_details["site_title"]));
 ?>
 
@@ -158,8 +161,15 @@ bc_app_head("Bulk Shared Data, SME Data, Direct Data, Corporate Data | " . ($get
                                     $pname = $row['product_name'];
                                     $dtype = $row['api_type'];
                                     $cat = $pname . "-" . $dtype;
-                                    $label = strtoupper($pname) . " " . strtoupper(str_replace("-", " ", $dtype)) . " " . str_replace("_", " ", $row["val_1"]) . " @ ₦" . number_format($row["val_2"], 2) . " (" . $row["val_3"] . " days)";
-                                    echo '<option product-category="'.$cat.'" data-price="'.htmlspecialchars((string)$row["val_2"], ENT_QUOTES, 'UTF-8').'" value="'.$row["val_1"].'" hidden>'.$label.'</option>';
+                                    $base_price = (float)$row["val_2"];
+                                    $promo_res = function_exists('bc_promo_resolve_data_plan_price')
+                                        ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, (string)$dtype, (string)$pname, (string)$row["val_1"], $base_price, (int)($get_logged_user_details["account_level"] ?? 1), (int)($row["api_id"] ?? 0))
+                                        : ['is_promo' => false, 'effective_price' => $base_price, 'original_price' => $base_price];
+                                    $eff_price = (float)$promo_res['effective_price'];
+                                    $promo_suffix = !empty($promo_res['is_promo']) ? (' [PROMO - Was ₦' . number_format($base_price, 2) . ']') : '';
+                                    $label = strtoupper($pname) . " " . strtoupper(str_replace("-", " ", $dtype)) . " " . str_replace("_", " ", $row["val_1"]) . " @ ₦" . number_format($eff_price, 2) . $promo_suffix . " (" . $row["val_3"] . " days)";
+                                    $extra_attrs = !empty($promo_res['is_promo']) ? ' data-promo="1" data-original-price="' . htmlspecialchars((string)$base_price, ENT_QUOTES, 'UTF-8') . '"' : '';
+                                    echo '<option product-category="'.$cat.'" data-price="'.htmlspecialchars((string)$eff_price, ENT_QUOTES, 'UTF-8').'"'.$extra_attrs.' value="'.$row["val_1"].'" hidden>'.$label.'</option>';
                                 }
                             }
                         } else {

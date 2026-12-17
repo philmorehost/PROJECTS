@@ -158,8 +158,10 @@ if (!function_exists('bc_hdk_http_request')) {
         $headers = array(
             "Authorization: Token " . $token,
             "Accept: application/json",
-            "Content-Type: application/json",
         );
+        if ($method === 'POST' || $body_str !== null) {
+            $headers[] = "Content-Type: application/json";
+        }
 
         $hops = 0;
         $max_hops = 2;
@@ -187,7 +189,7 @@ if (!function_exists('bc_hdk_http_request')) {
             $http_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $errno = curl_errno($ch);
             $error = curl_error($ch);
-            $redirect_url = (string)curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+            $redirect_url = defined('CURLINFO_REDIRECT_URL') ? (string)curl_getinfo($ch, CURLINFO_REDIRECT_URL) : '';
 
             if ($errno === 0 && in_array($http_code, array(301, 302, 303, 307, 308), true) && $redirect_url !== '' && $hops < $max_hops && bc_hdk_same_domain_redirect_allowed($url, $redirect_url)) {
                 $url = $redirect_url;
@@ -324,21 +326,54 @@ if (!function_exists('bc_hdk_collect_plan_rows')) {
 
 if (!function_exists('bc_hdk_fetch_network_plans')) {
     /**
-     * Fetch data plans and prices from GET /api/get/network/.
+     * Fetch data plans and prices from HDKDATA / rPiDATANG live catalogue endpoints.
+     * Probes /api/get/network/ first, then falls back to /api/user/ and /api/network/
+     * when the primary endpoint returns a server/not-found error or empty catalogue.
      */
     function bc_hdk_fetch_network_plans($base_url, $api_key, $network = 'all', $service_type = 'all')
     {
-        $res = bc_hdk_http_request($base_url, '/api/get/network/', $api_key, 'GET', null, 30);
-        if ($res['errno'] !== 0) {
-            return array('success' => false, 'error' => 'Unable to connect to provider: ' . ($res['error'] ?: 'transport error'), 'plans' => array());
-        }
-        if ($res['http_code'] < 200 || $res['http_code'] >= 300 || empty($res['json'])) {
-            $msg = bc_hdk_extract_error_message($res['json'], 'HTTP ' . $res['http_code']);
-            return array('success' => false, 'error' => 'Provider returned ' . $msg, 'plans' => array());
+        $endpoints = array('/api/get/network/', '/api/user/', '/api/network/');
+        $raw_rows = array();
+        $used_endpoint = '';
+        $last_http_code = 0;
+        $last_error = '';
+
+        foreach ($endpoints as $ep) {
+            $res = bc_hdk_http_request($base_url, $ep, $api_key, 'GET', null, 30);
+            if ($res['errno'] !== 0) {
+                $last_http_code = 0;
+                $last_error = 'Unable to connect to provider: ' . ($res['error'] ?: 'transport error');
+                continue;
+            }
+            $last_http_code = (int)($res['http_code'] ?? 0);
+            if (in_array($last_http_code, array(401, 403), true)) {
+                $msg = bc_hdk_extract_error_message($res['json'], 'HTTP ' . $last_http_code);
+                return array('success' => false, 'http_code' => $last_http_code, 'endpoint' => $ep, 'error' => 'Provider returned ' . $msg, 'plans' => array());
+            }
+            if ($last_http_code < 200 || $last_http_code >= 300 || empty($res['json'])) {
+                $msg = bc_hdk_extract_error_message($res['json'], 'HTTP ' . $last_http_code);
+                $last_error = 'Provider returned ' . $msg;
+                continue;
+            }
+            $candidate_rows = array();
+            bc_hdk_collect_plan_rows($res['json'], '', $candidate_rows);
+            if (!empty($candidate_rows)) {
+                $raw_rows = $candidate_rows;
+                $used_endpoint = $ep;
+                break;
+            }
+            $last_error = 'Provider returned an empty plan catalogue on ' . $ep;
         }
 
-        $raw_rows = array();
-        bc_hdk_collect_plan_rows($res['json'], '', $raw_rows);
+        if ($used_endpoint === '') {
+            return array(
+                'success'   => false,
+                'http_code' => $last_http_code,
+                'endpoint'  => '',
+                'error'     => $last_error !== '' ? $last_error : 'Unable to retrieve plans from provider',
+                'plans'     => array(),
+            );
+        }
 
         $req_net = strtolower(trim((string)$network));
         $req_type = strtolower(trim((string)$service_type));
@@ -388,7 +423,7 @@ if (!function_exists('bc_hdk_fetch_network_plans')) {
             );
         }
 
-        return array('success' => true, 'error' => '', 'plans' => $plans);
+        return array('success' => true, 'http_code' => 200, 'endpoint' => $used_endpoint, 'error' => '', 'plans' => $plans);
     }
 }
 

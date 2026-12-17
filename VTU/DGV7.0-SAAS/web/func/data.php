@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/../../func/bc-vtu-runtime.php';
+if (is_file(__DIR__ . '/../../func/bc-promo-ads.php')) {
+    include_once __DIR__ . '/../../func/bc-promo-ads.php';
+}
 $purchase_method = strtoupper($purchase_method ?? '');
 $purchase_method_array = array("API", "WEB", "APP");
 if (in_array($purchase_method, $purchase_method_array)) {
@@ -85,6 +88,21 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                         $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='" . $product_name . "' LIMIT 1"));
                                         $product_discount_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM $acc_level_table_name WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && api_id='" . $api_detail["id"] . "' && product_id='" . $product_table["id"] . "' && val_1='" . $quantity . "' LIMIT 1"));
                                         $amount = $product_discount_table["val_2"];
+                                        if (is_numeric($amount) && function_exists('bc_promo_resolve_data_plan_price')) {
+                                            $__promo_res = bc_promo_resolve_data_plan_price(
+                                                $connection_server,
+                                                (int)$get_logged_user_details["vendor_id"],
+                                                (string)$type,
+                                                (string)$product_name,
+                                                (string)($product_discount_table["val_1"] ?? $quantity),
+                                                (float)$amount,
+                                                (int)($get_logged_user_details["account_level"] ?? 1),
+                                                (int)$api_detail["id"]
+                                            );
+                                            if (!empty($__promo_res['is_promo']) && (float)$__promo_res['effective_price'] > 0) {
+                                                $amount = (string)$__promo_res['effective_price'];
+                                            }
+                                        }
                                         $discounted_amount = $amount;
                                     }
                                     if (!empty(trim($product_discount_table["val_1"])) && !empty(trim($product_discount_table["val_2"])) && is_numeric($product_discount_table["val_2"])) {

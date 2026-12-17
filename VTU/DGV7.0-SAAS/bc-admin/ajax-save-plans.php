@@ -43,6 +43,19 @@ $get_or_create_product_id = function($prod_name) use ($connection_server, $vid, 
             mysqli_query($connection_server, "INSERT INTO sas_exam_status (vendor_id, api_id, product_name, status) VALUES ('$vid', '$api_id', '$prod_esc', '1')");
         }
     }
+    $data_status_map = [
+        'sme-data'    => 'sas_sme_data_status',
+        'cg-data'     => 'sas_cg_data_status',
+        'shared-data' => 'sas_shared_data_status',
+        'dd-data'     => 'sas_dd_data_status',
+    ];
+    if (isset($data_status_map[$service_type]) && $pid > 0) {
+        $dst_tbl = $data_status_map[$service_type];
+        $st_q = mysqli_query($connection_server, "SELECT id FROM $dst_tbl WHERE vendor_id='$vid' AND product_name='$prod_esc' LIMIT 1");
+        if ($st_q && mysqli_num_rows($st_q) == 0) {
+            mysqli_query($connection_server, "INSERT INTO $dst_tbl (vendor_id, api_id, product_name, status) VALUES ('$vid', '$api_id', '$prod_esc', '1')");
+        }
+    }
     $product_id_cache[$prod_name] = $pid;
     return $pid;
 };
