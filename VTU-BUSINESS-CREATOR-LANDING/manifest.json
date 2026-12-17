@@ -1,0 +1,21 @@
+{
+    "name": "DataGifting.com.ng",
+    "short_name": "DataGifting",
+    "description": "Gift data easily to friends and family in Nigeria.",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#ffffff",
+    "theme_color": "#2563eb",
+    "icons": [
+        {
+            "src": "/images/uploaded/7/logo-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "/images/uploaded/7/logodark.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        }
+    ]
+}

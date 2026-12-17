@@ -1,0 +1,13 @@
+#benefits-3col-6 .bg-wrap{
+    background: #F4F5F6;
+}#desc-img-list-3col .bg-wrap {
+    background-color: #f4f5f6;
+}#sep-top-5 .bg-wrap {
+    background-color: rgba(255, 255, 255, 0);
+}#footer-logo-text-2 .bg {
+    background-image: url('../images//uploaded/7/web-bg-image-1.jpg');
+    background-repeat: no-repeat;
+    background-position: center center;
+    background-size: cover;
+    opacity:0.05;
+}

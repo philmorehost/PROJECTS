@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9
+        http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">
+
+  <!-- ======================== -->
+  <!--  HOMEPAGE                -->
+  <!-- ======================== -->
+  <url>
+    <loc>https://datagifting.com.ng/</loc>
+    <lastmod>2026-06-27</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+
+  <!-- ======================== -->
+  <!--  ANCHOR SECTIONS         -->
+  <!--  (single-page sections   -->
+  <!--   worth indexing)        -->
+  <!-- ======================== -->
+  <url>
+    <loc>https://datagifting.com.ng/#benefits-3col-6</loc>
+    <lastmod>2026-06-27</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://datagifting.com.ng/#desc-items-list</loc>
+    <lastmod>2026-06-27</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://datagifting.com.ng/#desc-accordion</loc>
+    <lastmod>2026-06-27</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+
+  <!-- ======================== -->
+  <!--  POLICY PAGES            -->
+  <!-- NOTE: These are on       -->
+  <!--  v6.datagifting.com.ng   -->
+  <!--  — move them to main     -->
+  <!--  domain ASAP. See audit. -->
+  <!-- ======================== -->
+  <!--
+  <url>
+    <loc>https://datagifting.com.ng/privacy-policy.html</loc>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://datagifting.com.ng/terms.html</loc>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://datagifting.com.ng/aml-policy.html</loc>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://datagifting.com.ng/kyc-policy.html</loc>
+    <priority>0.4</priority>
+  </url>
+  Uncomment the above after moving policy pages to main domain.
+  -->
+
+</urlset>
+
+<!--
+  =====================================================
+  DEPLOYMENT INSTRUCTIONS
+  =====================================================
+
+  1. Upload to: /public_html/sitemap.xml
+     Accessible at: https://datagifting.com.ng/sitemap.xml
+
+  2. Update robots.txt (also in root) to include:
+       Sitemap: https://datagifting.com.ng/sitemap.xml
+
+  3. Submit in Google Search Console → Sitemaps
+
+  4. Submit in Bing Webmaster Tools
+
+  IMPORTANT NOTE:
+  The shop (shop.datagifting.com.ng) has its own WordPress
+  sitemap at: https://shop.datagifting.com.ng/sitemap_index.xml
+  Submit that separately in Search Console for that subdomain.
+  =====================================================
+-->
