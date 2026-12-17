@@ -329,7 +329,7 @@ bc_adm_head('', array("area" => "spadmin"));
               <input class="form-control" name="fintech_api_price_<?php echo $fintech_slug; ?>" type="number" step="0.01" min="0" max="999999999.99" required value="<?php echo htmlspecialchars(number_format($fintech_price_val,2,'.','')); ?>"></label>
             <?php endforeach; ?>
             <?php bc_paid_fields($get_logged_spadmin_details,'paid_gateway_prices'); ?>
-            <p>Google Authenticator enrolment is required to save platform prices.</p>
+            <p>Confirm with your Security PIN and Google Authenticator (or Email OTP if Google Authenticator is not activated).</p>
             <button class="btn btn-primary" name="save-fintech-prices" value="1">Save API Access Prices</button>
             </form></div>
             <!-- Vendor KYC Card -->
