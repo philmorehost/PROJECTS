@@ -59,4 +59,21 @@ function bc_vtu_guard_hop() {
     exit;
 }
 
+function bc_vtu_resolve_data_plan_code($quantity, $legacy_map = array()) {
+    $q = trim((string)$quantity);
+    if ($q === '') return '';
+    if (is_array($legacy_map)) {
+        if (isset($legacy_map[$q]) && trim((string)$legacy_map[$q]) !== '') {
+            return (string)$legacy_map[$q];
+        }
+        $q_lower = strtolower($q);
+        foreach ($legacy_map as $k => $v) {
+            if (strtolower((string)$k) === $q_lower && trim((string)$v) !== '') {
+                return (string)$v;
+            }
+        }
+    }
+    return $q;
+}
+
 }

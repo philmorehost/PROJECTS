@@ -6,6 +6,9 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 require_once("../func/bc-config.php");
 include_once(__DIR__ . "/../func/bc-intl-airtime.php");
+if (is_file(__DIR__ . "/../func/bc-promo-ads.php")) {
+    include_once(__DIR__ . "/../func/bc-promo-ads.php");
+}
 
 // Resolve Vendor ID for public or logged in access
 $vendor_id = resolveVendorID();
@@ -140,12 +143,22 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                         while($row = mysqli_fetch_assoc($q)) {
                                             $has_data = true;
                                             $name = !empty($row['val_4']) ? $row['val_4'] : $row['val_1'];
+                                            $p1_base = (float)$row['p1'];
+                                            $p3_base = (float)$row['p3'];
+                                            $p1_res = function_exists('bc_promo_resolve_data_plan_price') ? bc_promo_resolve_data_plan_price($connection_server, (int)$vendor_id, (string)$row['api_type'], (string)$pname, (string)$row['val_1'], $p1_base, 1, (int)$row['api_id']) : ['is_promo' => false, 'effective_price' => $p1_base];
+                                            $p3_res = function_exists('bc_promo_resolve_data_plan_price') ? bc_promo_resolve_data_plan_price($connection_server, (int)$vendor_id, (string)$row['api_type'], (string)$pname, (string)$row['val_1'], $p3_base, 3, (int)$row['api_id']) : ['is_promo' => false, 'effective_price' => $p3_base];
+                                            $p1_html = !empty($p1_res['is_promo'])
+                                                ? ('₦'.number_format((float)$p1_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p1_base, 2).'</del>')
+                                                : ('₦'.number_format($p1_base));
+                                            $p3_html = !empty($p3_res['is_promo'])
+                                                ? ('₦'.number_format((float)$p3_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p3_base, 2).'</del>')
+                                                : ('₦'.number_format($p3_base));
                                             echo '<tr>
                                                 <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
                                                 <td>'.$name.'</td>
                                                 <td><span class="badge bg-light text-dark border">'.strtoupper(str_replace('-data','',$row['api_type'])).'</span></td>
-                                                <td class="fw-bold">₦'.number_format($row['p1']).'</td>
-                                                <td class="fw-bold">₦'.number_format($row['p3']).'</td>
+                                                <td class="fw-bold">'.$p1_html.'</td>
+                                                <td class="fw-bold">'.$p3_html.'</td>
                                             </tr>';
                                         }
                                     }
@@ -197,12 +210,21 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                         while($q && ($row = mysqli_fetch_assoc($q))) {
                                             $has_dd_data = true;
                                             $name = !empty($row['val_4']) ? $row['val_4'] : $row['val_1'];
-                                            $p3 = ($row['p3'] !== null && $row['p3'] !== '') ? $row['p3'] : $row['p1'];
+                                            $p1_base = (float)$row['p1'];
+                                            $p3_base = (float)(($row['p3'] !== null && $row['p3'] !== '') ? $row['p3'] : $row['p1']);
+                                            $p1_res = function_exists('bc_promo_resolve_data_plan_price') ? bc_promo_resolve_data_plan_price($connection_server, (int)$vendor_id, 'dd-data', (string)$pname, (string)$row['val_1'], $p1_base, 1, (int)$dd_api_id) : ['is_promo' => false, 'effective_price' => $p1_base];
+                                            $p3_res = function_exists('bc_promo_resolve_data_plan_price') ? bc_promo_resolve_data_plan_price($connection_server, (int)$vendor_id, 'dd-data', (string)$pname, (string)$row['val_1'], $p3_base, 3, (int)$dd_api_id) : ['is_promo' => false, 'effective_price' => $p3_base];
+                                            $p1_html = !empty($p1_res['is_promo'])
+                                                ? ('₦'.number_format((float)$p1_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p1_base, 2).'</del>')
+                                                : ('₦'.number_format($p1_base));
+                                            $p3_html = !empty($p3_res['is_promo'])
+                                                ? ('₦'.number_format((float)$p3_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p3_base, 2).'</del>')
+                                                : ('₦'.number_format($p3_base));
                                             echo '<tr>
                                                 <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
                                                 <td>'.htmlspecialchars((string)$name, ENT_QUOTES, 'UTF-8').'</td>
-                                                <td class="fw-bold">₦'.number_format((float)$row['p1']).'</td>
-                                                <td class="fw-bold">₦'.number_format((float)$p3).'</td>
+                                                <td class="fw-bold">'.$p1_html.'</td>
+                                                <td class="fw-bold">'.$p3_html.'</td>
                                             </tr>';
                                         }
                                     }

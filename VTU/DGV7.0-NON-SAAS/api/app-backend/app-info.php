@@ -1,6 +1,9 @@
 <?php error_reporting(0);
 include_once("app-config.php");
 require_once(__DIR__ . "/../../func/bc-payment-gateway-settlement.php");
+if (is_file(__DIR__ . "/../../func/bc-promo-ads.php")) {
+    include_once(__DIR__ . "/../../func/bc-promo-ads.php");
+}
 
 header("Content-Type: application/json");
 $incoming_post_request = file_get_contents("php://input");
@@ -517,11 +520,27 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
                                                         // echo $provider_name_str . " = " . $product_name_str . " = " . $data_type_size["val_1"]. " = " . $data_type_size["val_2"] . "\n";
                                                         // var_dump($current_provider_product_price_array)."\n";
                                                         if (!in_array($data_type_size["val_1"], $current_provider_product_price_array)) {
-                                                            $data_size = [$data_type_size["val_1"] => $data_type_size["val_2"]];
+                                                            $eff_val2 = $data_type_size["val_2"];
+                                                            if (function_exists('bc_promo_resolve_data_plan_price')) {
+                                                                $pr = bc_promo_resolve_data_plan_price(
+                                                                    $connection_server,
+                                                                    (int)$select_vendor_table["id"],
+                                                                    (string)$get_data_apis_type_detail["api_type"],
+                                                                    (string)$provider_name_str,
+                                                                    (string)$data_type_size["val_1"],
+                                                                    (float)$data_type_size["val_2"],
+                                                                    (int)$user_account_type_code,
+                                                                    (int)$data_type_size["api_id"]
+                                                                );
+                                                                if (!empty($pr['is_promo'])) {
+                                                                    $eff_val2 = (string)$pr['effective_price'];
+                                                                }
+                                                            }
+                                                            $data_size = [$data_type_size["val_1"] => $eff_val2];
                                                             // echo $provider_name_str . " = " . $product_name_str . " = " . $data_type_size["val_1"] . " = " . $data_type_size["val_2"] . "\n";
 
                                                             // $merged_provider_product_qty_price = array_merge($data_provider_array[$provider_name_str][$product_name_str], $data_size);
-                                                            $data_provider_array[$provider_name_str][$product_name_str][$data_type_size["val_1"]] = $data_type_size["val_2"];
+                                                            $data_provider_array[$provider_name_str][$product_name_str][$data_type_size["val_1"]] = $eff_val2;
 
                                                         }
                                                     }

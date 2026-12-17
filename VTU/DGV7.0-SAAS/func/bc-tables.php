@@ -2423,11 +2423,23 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_promo_ads (
     tagline VARCHAR(120) NOT NULL DEFAULT '',
     cta_text VARCHAR(50) NOT NULL DEFAULT 'Explore Now',
     target_service VARCHAR(50) NOT NULL DEFAULT 'data',
+    is_data_promo TINYINT(1) NOT NULL DEFAULT 0,
+    promo_data_type VARCHAR(30) NOT NULL DEFAULT '',
+    promo_network VARCHAR(30) NOT NULL DEFAULT '',
+    promo_api_id INT UNSIGNED NOT NULL DEFAULT 0,
+    promo_product_id INT UNSIGNED NOT NULL DEFAULT 0,
+    promo_plan_code VARCHAR(120) NOT NULL DEFAULT '',
+    promo_plan_label VARCHAR(160) NOT NULL DEFAULT '',
+    promo_price DECIMAL(12,2) DEFAULT NULL,
+    promo_target_levels VARCHAR(20) NOT NULL DEFAULT 'all',
+    promo_starts_at DATETIME DEFAULT NULL,
+    promo_expires_at DATETIME DEFAULT NULL,
     is_active TINYINT(1) NOT NULL DEFAULT 1,
     ai_generated TINYINT(1) NOT NULL DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX idx_vendor_active (vendor_id, is_active)
+    INDEX idx_vendor_active (vendor_id, is_active),
+    INDEX idx_vendor_data_promo (vendor_id, is_data_promo, is_active)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
 mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_service_traffic_stats (

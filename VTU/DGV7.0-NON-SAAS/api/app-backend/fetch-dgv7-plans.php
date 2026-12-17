@@ -6,6 +6,9 @@
 error_reporting(0);
 header('Content-Type: application/json');
 include("app-config.php");
+if (is_file(__DIR__ . "/../../func/bc-promo-ads.php")) {
+    include_once(__DIR__ . "/../../func/bc-promo-ads.php");
+}
 
 try {
     // Read the API key from every place a DGV7 client may put it. Reading ONLY the Authorization
@@ -120,15 +123,31 @@ try {
 
     $api_list = implode(',', $api_ids);
     $plans = [];
-    $plans_q = mysqli_query($connection_server, "SELECT val_1, $val_col, val_3, val_4 FROM $pricing_table WHERE vendor_id='$vendor_id' AND product_id='$product_id' AND api_id IN ($api_list) AND status=1 GROUP BY val_1");
+    $is_data_api = in_array($api_type, ['sme-data', 'cg-data', 'dd-data', 'shared-data'], true);
+    $plans_q = mysqli_query($connection_server, "SELECT api_id, val_1, $val_col, val_3, val_4 FROM $pricing_table WHERE vendor_id='$vendor_id' AND product_id='$product_id' AND api_id IN ($api_list) AND status=1 GROUP BY val_1");
     
     while ($p = mysqli_fetch_assoc($plans_q)) {
-        $plans[] = [
+        $base_price = (float)$p[$val_col];
+        $eff_price = $base_price;
+        $is_promo = false;
+        if ($is_data_api && function_exists('bc_promo_resolve_data_plan_price')) {
+            $pr = bc_promo_resolve_data_plan_price($connection_server, (int)$vendor_id, (string)$api_type, (string)$network, (string)$p['val_1'], $base_price, (int)$account_level, (int)$p['api_id']);
+            if (!empty($pr['is_promo'])) {
+                $eff_price = (float)$pr['effective_price'];
+                $is_promo = true;
+            }
+        }
+        $plan_item = [
             'name' => !empty($p['val_4']) ? $p['val_4'] : strtoupper($network) . " " . str_replace(["_", "-"], " ", strtoupper($p['val_1'])),
             'code' => $p['val_1'],
-            'price' => (float)$p[$val_col],
+            'price' => $eff_price,
             'days' => (int)($p['val_3'] ?? 30)
         ];
+        if ($is_promo) {
+            $plan_item['original_price'] = $base_price;
+            $plan_item['is_promo'] = true;
+        }
+        $plans[] = $plan_item;
     }
 
     usort($plans, function($a, $b) {

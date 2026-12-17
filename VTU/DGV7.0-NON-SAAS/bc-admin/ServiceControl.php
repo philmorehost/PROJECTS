@@ -611,13 +611,17 @@ bc_adm_head("Service Control Center | " . ($get_all_super_admin_site_details["si
                                 <select name="promo_ads_choice" class="form-select">
                                     <option value="none" <?php echo $sc_promo_choice === 'none' ? 'selected' : ''; ?>>None (Stop All Ads)</option>
                                     <option value="random" <?php echo $sc_promo_choice === 'random' ? 'selected' : ''; ?>>Random (Randomly Display All Active Ads)</option>
-                                    <?php foreach ($sc_promo_list as $pad): ?>
+                                    <?php foreach ($sc_promo_list as $pad):
+                                        $vstat = function_exists('bc_promo_ad_validity_status') ? bc_promo_ad_validity_status($pad) : ['status' => (!empty($pad['is_active']) ? 'active' : 'paused'), 'label' => (!empty($pad['is_active']) ? 'Active' : 'Paused')];
+                                        $dp_tag = !empty($pad['is_data_promo']) ? ' [Data Promo]' : '';
+                                        $st_tag = (($vstat['status'] ?? '') !== 'active') ? (' — ' . $vstat['label']) : '';
+                                    ?>
                                         <option value="<?php echo (int)$pad['id']; ?>" <?php echo $sc_promo_choice === (string)$pad['id'] ? 'selected' : ''; ?>>
-                                            Ad #<?php echo (int)$pad['id']; ?>: <?php echo htmlspecialchars((string)$pad['title']); ?> (<?php echo htmlspecialchars((string)$pad['hero_value']); ?><?php echo !empty($pad['is_active']) ? '' : ' — Paused'; ?>)
+                                            Ad #<?php echo (int)$pad['id']; ?>: <?php echo htmlspecialchars((string)$pad['title']); ?><?php echo $dp_tag; ?> (<?php echo htmlspecialchars((string)$pad['hero_value']); ?><?php echo htmlspecialchars($st_tag); ?>)
                                         </option>
                                     <?php endforeach; ?>
                                 </select>
-                                <div class="form-text">Select <strong>None</strong> to turn off login popups, <strong>Random</strong> to rotate active designs, or pick a specific ad.</div>
+                                <div class="form-text">Select <strong>None</strong> to turn off login popups, <strong>Random</strong> to rotate active designs, or pick a specific ad. Note: Active Data Plan Promos still apply their promo checkout price while valid, even if login popups are set to None.</div>
                             </div>
                             <button type="submit" name="save-promo-ads-control" class="btn btn-primary rounded-pill px-4 fw-bold">
                                 <i class="bi bi-check2-circle me-1"></i>Save Promo Display Setting

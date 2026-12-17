@@ -3,6 +3,9 @@ require_once __DIR__ . '/../../func/bc-secure-session.php';
  bc_secure_session_start();
 header("Content-Type: application/json");
 include_once("../../func/bc-connect.php");
+if (is_file("../../func/bc-promo-ads.php")) {
+    include_once("../../func/bc-promo-ads.php");
+}
 
 // Select Vendor Table
 $vendor_id = resolveVendorID();
@@ -79,6 +82,11 @@ if ($select_vendor_table) {
 
                                 while ($plan_details = mysqli_fetch_assoc($price_query)) {
                                     $data_type_label = ucwords(str_replace("-", " ", $type_key));
+                                    $base_amt = (float)$plan_details["val_2"];
+                                    $promo_res = function_exists('bc_promo_resolve_data_plan_price')
+                                        ? bc_promo_resolve_data_plan_price($connection_server, (int)$get_logged_user_details["vendor_id"], (string)$type_key, (string)$network_key, (string)$plan_details["val_1"], $base_amt, (int)$account_level, (int)$api_id)
+                                        : ['is_promo' => false, 'effective_price' => $base_amt, 'original_price' => $base_amt, 'expires_at' => null];
+                                    $eff_amt = !empty($promo_res['is_promo']) ? (string)$promo_res['effective_price'] : $plan_details["val_2"];
 
                                     $plans_response["MOBILE_NETWORK"][$network_label][] = [
                                         "ID" => $plan_details["val_1"] ?? '',
@@ -86,7 +94,10 @@ if ($select_vendor_table) {
                                         "PRODUCT_NAME" => !empty($plan_details["val_4"]) ? $plan_details["val_4"] : str_replace("_", " ", $plan_details["val_1"]),
                                         "DATA_TYPE" => $data_type_label,
                                         "DATA_TYPE_CODE" => $type_key,
-                                        "AMOUNT" => $plan_details["val_2"],
+                                        "AMOUNT" => $eff_amt,
+                                        "ORIGINAL_AMOUNT" => $plan_details["val_2"],
+                                        "IS_PROMO" => !empty($promo_res['is_promo']),
+                                        "PROMO_EXPIRES_AT" => $promo_res['expires_at'] ?? null,
                                         "DURATION" => $plan_details["val_3"] . " Days"
                                     ];
                                 }
