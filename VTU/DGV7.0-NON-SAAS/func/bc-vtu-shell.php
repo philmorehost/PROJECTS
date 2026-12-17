@@ -688,7 +688,14 @@ if (!function_exists('bc_vtu_shell_close')) {
             var low = total > bal;
             box.classList.toggle('is-low-bal', low);
             box.classList.add('is-visible');
-            var promoNote = isPromo ? (' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small">' + fmtNaira(origPrice * count) + '</del>') : '';
+            var promoNote = '';
+            if (isPromo) {
+                var origTotal = origPrice * count;
+                var diffTotal = Math.max(0, origTotal - total);
+                var pct = origTotal > 0 ? Math.round((diffTotal / origTotal) * 100) : 0;
+                promoNote = ' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small">' + fmtNaira(origTotal) + '</del>'
+                    + (diffTotal > 0 ? (' <span class="text-success small fw-semibold">(Save ' + fmtNaira(diffTotal) + (pct > 0 ? ' · ' + pct + '% off' : '') + ')</span>') : '');
+            }
             box.innerHTML = '<span><i class="bi bi-receipt me-1"></i>You pay: <strong>' + fmtNaira(total) + '</strong>' + promoNote + (IS_BULK && count > 1 ? ' (' + fmtNaira(price) + ' × ' + count + ')' : '') + '</span>'
                 + (low ? '<a href="Fund.php" class="text-danger fw-bold text-decoration-underline">Low balance (' + fmtNaira(bal) + ') · Fund</a>' : '<span class="small">Wallet OK</span>');
             return;

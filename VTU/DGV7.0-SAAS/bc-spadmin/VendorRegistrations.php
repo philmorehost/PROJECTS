@@ -54,7 +54,7 @@ require_once __DIR__.'/../func/bc-vendor-registration-commerce.php';
     if(isset($_GET['action']) && isset($_GET['id'])) {
         $action = $_GET['action'];
         $pending_id = mysqli_real_escape_string($connection_server, $_GET['id']);
-        if(!in_array($action,['approve','decline','mark_paid','review_compliance'],true)){http_response_code(400);exit('Invalid action.');}
+        if(!in_array($action,['approve','decline','mark_paid','verify_paystack','review_compliance'],true)){http_response_code(400);exit('Invalid action.');}
         // Serialize decisions and policy changes before reading the applicant or compliance requirements.
         foreach(['bc_vendor_registration_settings','bc_vreg_pending_'.(int)$pending_id] as $decision_lock){
             $acquired=bc_q_row('SELECT GET_LOCK(?,2) AS acquired',[$decision_lock]);
@@ -66,9 +66,69 @@ require_once __DIR__.'/../func/bc-vendor-registration-commerce.php';
         // Mark as Paid for manual deposit
         if($action == 'mark_paid') {
             try{
+                $manual_input = $_POST;
+                if (isset($manual_input['deposit_amount']) && is_string($manual_input['deposit_amount'])) {
+                    $clean_amt = preg_replace('/[^\d.]/', '', str_replace(',', '', trim($manual_input['deposit_amount'])));
+                    if ($clean_amt !== '' && strpos($clean_amt, '.') !== false) {
+                        $parts = explode('.', $clean_amt, 2);
+                        $clean_amt = $parts[0] . '.' . substr($parts[1], 0, 2);
+                    }
+                    $manual_input['deposit_amount'] = $clean_amt;
+                }
+                if (isset($manual_input['deposit_reference']) && is_string($manual_input['deposit_reference'])) {
+                    $manual_input['deposit_reference'] = trim($manual_input['deposit_reference']);
+                }
                 $GLOBALS['bc_vreg_verified_payment_actor']=['actor'=>(int)$get_logged_spadmin_details['id'],'pending'=>(int)$pending_id];
-                bc_vreg_manual_receipt((int)$pending_id,$get_logged_spadmin_details,$_POST);
-                $_SESSION['page_alert']='Manual payment matched to the server invoice and audited. Approval is still required.';
+                bc_vreg_manual_receipt((int)$pending_id,$get_logged_spadmin_details,$manual_input);
+                $_SESSION['page_alert']='Manual payment verified, matched to the server invoice, and audited. You can now approve this vendor.';
+            }catch(Throwable $e){$_SESSION['page_alert']='Payment not confirmed: '.$e->getMessage();}
+            header('Location: VendorRegistrations.php');exit;
+        }
+
+        // Verify Paystack payment directly from Super Admin queue
+        if($action == 'verify_paystack') {
+            try{
+                $pv_row = bc_q_row('SELECT * FROM sas_pending_vendors WHERE id=? AND status=0 LIMIT 1', [(int)$pending_id]);
+                if(!$pv_row || ($pv_row['payment_method'] ?? '') !== 'paystack' || empty($pv_row['paystack_reference'])) {
+                    throw new RuntimeException('No Paystack reference found for this pending registration.');
+                }
+                $ref = (string)$pv_row['paystack_reference'];
+                $gw_res = mysqli_query($connection_server, "SELECT secret_key FROM sas_super_admin_payment_gateways WHERE gateway_name='paystack' LIMIT 1");
+                $gw = $gw_res ? mysqli_fetch_assoc($gw_res) : null;
+                $secret_key = trim((string)($gw['secret_key'] ?? ''));
+                if($secret_key === '') {
+                    throw new RuntimeException('Paystack secret key is not configured.');
+                }
+                $curl = curl_init();
+                curl_setopt($curl, CURLOPT_CONNECTTIMEOUT, 10);
+                curl_setopt($curl, CURLOPT_TIMEOUT, 30);
+                curl_setopt_array($curl, [
+                    CURLOPT_URL => "https://api.paystack.co/transaction/verify/" . rawurlencode($ref),
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_HTTPHEADER => [
+                        "Authorization: Bearer " . $secret_key,
+                        "Cache-Control: no-cache",
+                    ],
+                ]);
+                $response = curl_exec($curl);
+                $verify_http = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
+                $err = curl_error($curl);
+                curl_close($curl);
+                if ($err) {
+                    throw new RuntimeException('Paystack connection error: ' . $err);
+                }
+                $decoded = json_decode((string)$response, true);
+                if ($verify_http !== 200 || empty($decoded['status']) || ($decoded['data']['status'] ?? '') !== 'success') {
+                    $gw_msg = (string)($decoded['data']['gateway_response'] ?? ($decoded['message'] ?? 'Transaction not successful on Paystack'));
+                    throw new RuntimeException($gw_msg);
+                }
+                if (!bc_vreg_online_receipt($decoded['data'], $ref)) {
+                    throw new RuntimeException('Paystack transaction did not match the server registration invoice.');
+                }
+                if (function_exists('bc_sec_audit')) {
+                    bc_sec_audit(0, 'spadmin', (string)$get_logged_spadmin_details['id'], 'vendor_paystack_verify', 'pending#' . (int)$pending_id, 'ref=' . $ref);
+                }
+                $_SESSION['page_alert'] = 'Paystack payment verified and matched to the server invoice. You can now approve this vendor.';
             }catch(Throwable $e){$_SESSION['page_alert']='Payment not confirmed: '.$e->getMessage();}
             header('Location: VendorRegistrations.php');exit;
         }
@@ -127,9 +187,12 @@ require_once __DIR__.'/../func/bc-vendor-registration-commerce.php';
                 catch(Throwable $e){$approval_error='Registration compliance policy unavailable. Approval refused.';}
                 if($approval_error!==''){$_SESSION['page_alert']=$approval_error;header('Location: VendorRegistrations.php');exit;}
 
-                if(trim($pending_vendor['payment_status']) == 'paid') {
+                if(strtolower(trim((string)($pending_vendor['payment_status'] ?? ''))) == 'paid') {
+                    if (function_exists('bc_vreg_ensure_commerce_schema')) {
+                        bc_vreg_ensure_commerce_schema();
+                    }
                     // 1. Get package details
-                    $package_id = $pending_vendor['billing_package_id'];
+                    $package_id = (int)$pending_vendor['billing_package_id'];
                     $package_result = mysqli_query($connection_server, "SELECT * FROM sas_billing_packages WHERE id='$package_id'");
                     if (!$package_result) { error_log("[VendorReg] Error fetching package: " . mysqli_error($connection_server)); $_SESSION["page_alert"] = "An error occurred. Please try again."; header("Location: VendorRegistrations.php"); exit; }
                     $package = mysqli_fetch_assoc($package_result);
@@ -137,23 +200,30 @@ require_once __DIR__.'/../func/bc-vendor-registration-commerce.php';
                     $duration_days = $trusted_invoice['duration_days'];
 
                     // 2. Insert into main vendors table
-                    $email = $pending_vendor['email'];
-                    $password = $pending_vendor['password'];
-                    $firstname = $pending_vendor['firstname'];
-                    $lastname = $pending_vendor['lastname'];
-                    $phone_number = $pending_vendor['phone_number'];
-                    $website_url = $pending_vendor['website_url'];
-                    $home_address = $pending_vendor['home_address'];
-                    $min_with = $pending_vendor['min_withdrawal_amount'];
-                    $max_with = $pending_vendor['max_withdrawal_amount'];
-                    $payout_limit = $pending_vendor['daily_payout_limit'];
+                    $email = (string)$pending_vendor['email'];
+                    $password = (string)$pending_vendor['password'];
+                    $firstname = (string)$pending_vendor['firstname'];
+                    $lastname = (string)$pending_vendor['lastname'];
+                    $phone_number = (string)$pending_vendor['phone_number'];
+                    $website_url = (string)$pending_vendor['website_url'];
+                    $home_address = (string)$pending_vendor['home_address'];
+                    $min_with = is_numeric($pending_vendor['min_withdrawal_amount'] ?? null) ? (string)$pending_vendor['min_withdrawal_amount'] : '1000.00';
+                    $max_with = is_numeric($pending_vendor['max_withdrawal_amount'] ?? null) ? (string)$pending_vendor['max_withdrawal_amount'] : '50000.00';
+                    $payout_limit = (string)(int)($pending_vendor['daily_payout_limit'] ?? 10);
 
-                    $app_base_url = $pending_vendor['app_base_url'];
-                    $apk_ordered = $pending_vendor['order_apk'];
-                    $ios_ordered = $pending_vendor['order_ios'];
-                    $playstore_ordered = $pending_vendor['order_playstore'];
-                    $sms_bridge_ordered = $pending_vendor['order_sms_bridge'];
-                    $selected_addons = $pending_vendor['selected_addons'];
+                    $app_base_url = (string)($pending_vendor['app_base_url'] ?? '');
+                    $apk_ordered = (string)(int)($pending_vendor['order_apk'] ?? 0);
+                    $ios_ordered = (string)(int)($pending_vendor['order_ios'] ?? 0);
+                    $playstore_ordered = (string)(int)($pending_vendor['order_playstore'] ?? 0);
+                    $sms_bridge_ordered = (string)(int)($pending_vendor['order_sms_bridge'] ?? 0);
+                    $selected_addons = (string)($pending_vendor['selected_addons'] ?? '');
+
+                    $dup_vendor = bc_q_row("SELECT id FROM sas_vendors WHERE email=? OR website_url=? LIMIT 1", [$email, $website_url]);
+                    if ($dup_vendor) {
+                        $_SESSION['page_alert'] = 'Error: A vendor account with this email or website domain already exists (Vendor #' . (int)$dup_vendor['id'] . ').';
+                        header("Location: VendorRegistrations.php");
+                        exit;
+                    }
                     
                     // Generate unique access hash for the order portal
                     $access_hash = bin2hex(random_bytes(32));
@@ -426,10 +496,23 @@ bc_adm_head("Pending Vendor Registrations", array("area" => "spadmin"));
                         </div>
                     </div>
                     <div class="card-body p-0">
-                        <?php if(isset($_SESSION['page_alert'])): ?>
+                        <?php if(isset($_SESSION['page_alert'])):
+                            $__pa = (string)$_SESSION['page_alert'];
+                            unset($_SESSION['page_alert']);
+                            $__pa_low = strtolower($__pa);
+                            $__pa_cls = 'alert-info';
+                            $__pa_icon = 'bi-info-circle';
+                            if (strpos($__pa_low, 'error:') === 0 || strpos($__pa_low, 'payment not confirmed:') === 0 || strpos($__pa_low, 'approval refused:') === 0 || strpos($__pa_low, 'cannot approve') === 0 || strpos($__pa_low, 'review not confirmed') === 0) {
+                                $__pa_cls = 'alert-danger';
+                                $__pa_icon = 'bi-exclamation-triangle-fill';
+                            } elseif (strpos($__pa_low, 'verified') !== false || strpos($__pa_low, 'approved') !== false || strpos($__pa_low, 'sent') !== false || strpos($__pa_low, 'recorded') !== false) {
+                                $__pa_cls = 'alert-success';
+                                $__pa_icon = 'bi-check-circle-fill';
+                            }
+                        ?>
                             <div class="px-4 pt-3">
-                                <div class="alert alert-info alert-dismissible fade show rounded-3 border-0 shadow-sm" role="alert">
-                                    <i class="bi bi-info-circle me-2"></i><?php echo htmlspecialchars($_SESSION['page_alert'], ENT_QUOTES, 'UTF-8'); unset($_SESSION['page_alert']); ?>
+                                <div class="alert <?php echo $__pa_cls; ?> alert-dismissible fade show rounded-3 border-0 shadow-sm" role="alert">
+                                    <i class="bi <?php echo $__pa_icon; ?> me-2"></i><?php echo htmlspecialchars($__pa, ENT_QUOTES, 'UTF-8'); ?>
                                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                                 </div>
                             </div>
@@ -499,10 +582,26 @@ bc_adm_head("Pending Vendor Registrations", array("area" => "spadmin"));
                                             </div>
                                         </td>
                                         <td>
+                                            <?php
+                                                $vr_pay_status = strtolower(trim((string)($row['payment_status'] ?? '')));
+                                                $vr_receipt_ok = ($vr_pay_status === 'paid') && function_exists('bc_vreg_receipt_matches') && bc_vreg_receipt_matches($row);
+                                                $vr_approval_err = '';
+                                                try { $vr_approval_err = bc_vreg_approval_error($row, $vr_policy); }
+                                                catch (Throwable $e) { $vr_approval_err = 'Approval check unavailable.'; }
+                                                $vr_expected_amt = '';
+                                                try {
+                                                    $vr_q = bc_vreg_invoice($row);
+                                                    $vr_expected_amt = bc_vreg_decimal($vr_q['total']);
+                                                } catch (Throwable $e) {
+                                                    $vr_expected_amt = number_format((float)($row['total_amount'] ?? 0), 2, '.', '');
+                                                }
+                                            ?>
                                             <div class="small"><strong>Method:</strong> <?php echo htmlspecialchars(ucwords(str_replace('_', ' ', (string)$row['payment_method'])), ENT_QUOTES, 'UTF-8'); ?></div>
                                             <div class="mt-1">
-                                                <?php if(trim($row['payment_status']) == 'paid'): ?>
+                                                <?php if($vr_pay_status === 'paid' && $vr_receipt_ok): ?>
                                                     <span class="badge bg-success bg-opacity-10 text-success rounded-pill px-2">Verified Paid</span>
+                                                <?php elseif($vr_pay_status === 'paid'): ?>
+                                                    <span class="badge bg-warning bg-opacity-10 text-warning rounded-pill px-2">Paid — Receipt Unverified</span>
                                                 <?php else: ?>
                                                     <span class="badge bg-warning bg-opacity-10 text-warning rounded-pill px-2">Pending Confirmation</span>
                                                 <?php endif; ?>
@@ -534,8 +633,13 @@ bc_adm_head("Pending Vendor Registrations", array("area" => "spadmin"));
                                                 <label>Security PIN<input name="sec_pin" type="password" class="form-control" required autocomplete="off"></label><label>Authenticator / email code<input name="sec_factor" class="form-control" inputmode="numeric" pattern="[0-9]{6}"></label><button name="sec33_send_code" value="1" class="btn btn-link" type="button" formnovalidate>Email me a code</button>
                                                 <button class="btn btn-outline-primary" type="submit">Record completed compliance review</button></form></details>
 
-                                                <?php if($row['payment_method'] === 'bank_deposit' && trim($row['payment_status']) !== 'paid' && !$is_blocked_tab): ?>
-                                                    <button type="button" class="btn btn-info btn-sm rounded-pill px-3 fw-bold shadow-sm" onclick="sec33VrAction('mark_paid', <?php echo (int)$row['id']; ?>, 'Verify payment?', 'Confirm receipt of manual payment for this vendor. This needs your PIN + authenticator code and is audited.', 'Verify Payment')">Verify Payment</button>
+                                                <?php if($row['payment_method'] === 'bank_deposit' && $vr_pay_status !== 'paid' && !$is_blocked_tab): ?>
+                                                    <button type="button" class="btn btn-info btn-sm rounded-pill px-3 fw-bold shadow-sm" onclick="sec33VrAction('mark_paid', <?php echo (int)$row['id']; ?>, 'Verify manual payment', 'Confirm cleared bank transfer matching the server invoice (₦<?php echo htmlspecialchars($vr_expected_amt, ENT_QUOTES, 'UTF-8'); ?>). Requires PIN + authenticator/email code.', 'Verify Payment', '<?php echo htmlspecialchars($vr_expected_amt, ENT_QUOTES, 'UTF-8'); ?>')">Verify Payment</button>
+                                                    <?php if (($vr_policy['payment_mode'] ?? 'online') !== 'both'): ?>
+                                                        <div class="small text-danger" style="max-width:240px;">Manual deposits are disabled in <a href="VendorRegistrationSettings.php">Registration Security</a> (Online only).</div>
+                                                    <?php endif; ?>
+                                                <?php elseif($row['payment_method'] === 'paystack' && ($vr_pay_status !== 'paid' || !$vr_receipt_ok) && !empty($row['paystack_reference']) && !$is_blocked_tab): ?>
+                                                    <button type="button" class="btn btn-info btn-sm rounded-pill px-3 fw-bold shadow-sm" onclick="sec33VrAction('verify_paystack', <?php echo (int)$row['id']; ?>, 'Verify Paystack payment', 'Re-query Paystack for reference <?php echo htmlspecialchars((string)$row['paystack_reference'], ENT_QUOTES, 'UTF-8'); ?> and bind the verified receipt.', 'Verify Paystack')">Verify Paystack</button>
                                                 <?php endif; ?>
                                                 
                                                 <div class="btn-group btn-group-sm mt-1">
@@ -547,8 +651,12 @@ bc_adm_head("Pending Vendor Registrations", array("area" => "spadmin"));
                                                     </a>
                                                 </div>
 
+                                                <?php if ($vr_pay_status === 'paid' && $vr_approval_err !== '' && !$is_blocked_tab): ?>
+                                                    <div class="small text-danger mt-1" style="max-width:240px;"><i class="bi bi-exclamation-circle me-1"></i><?php echo htmlspecialchars($vr_approval_err, ENT_QUOTES, 'UTF-8'); ?></div>
+                                                <?php endif; ?>
+
                                                 <div class="btn-group btn-group-sm mt-1">
-                                                    <button type="button" class="btn btn-primary rounded-start-pill px-3 fw-bold" <?php try{if(trim($row['payment_status'])!=='paid'||bc_vreg_approval_error($row,bc_vreg_policy())!=='')echo 'disabled aria-disabled="true"';}catch(Throwable $e){echo 'disabled aria-disabled="true"';} ?> onclick="sec33VrAction('approve', <?php echo (int)$row['id']; ?>, 'Approve new vendor?', 'Approve and activate this vendor account? This needs your PIN + authenticator code and is audited.', 'Approve Vendor')">Approve</button>
+                                                    <button type="button" class="btn btn-primary rounded-start-pill px-3 fw-bold" <?php if($vr_pay_status !== 'paid' || $vr_approval_err !== '') echo 'disabled aria-disabled="true"'; ?> onclick="sec33VrAction('approve', <?php echo (int)$row['id']; ?>, 'Approve new vendor?', 'Approve and activate this vendor account? This needs your PIN + authenticator code and is audited.', 'Approve Vendor')">Approve</button>
                                                     <button type="button" class="btn btn-outline-danger rounded-end-pill px-3" onclick="sec33VrAction('decline', <?php echo (int)$row['id']; ?>, 'Decline registration?', 'Decline and archive this registration? This needs your Security PIN and is audited.', 'Decline')">Decline</button>
                                                 </div>
                                                 <?php else: ?>
@@ -655,7 +763,22 @@ bc_adm_head("Pending Vendor Registrations", array("area" => "spadmin"));
             <?php echo function_exists('bc_csrf_field') ? bc_csrf_field() : ''; ?>
             <input type="hidden" name="vr_action" id="sec33VrAction" value="">
             <input type="hidden" name="vr_id" id="sec33VrId" value="">
-            <p class="text-muted small" id="sec33VrText"></p><div id="manual-deposit-fields" hidden><label>Amount actually received (NGN)<input class="form-control" name="deposit_amount" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?"></label><label>Unique bank statement reference<input class="form-control" name="deposit_reference" maxlength="100"></label><label><input type="checkbox" name="deposit_confirmed" value="1"> I verified cleared funds on the platform bank statement, not only the applicant's screenshot.</label></div>
+            <p class="text-muted small" id="sec33VrText"></p>
+            <div id="manual-deposit-fields" hidden class="border rounded-3 p-3 bg-light mb-3">
+              <div class="small fw-bold text-primary mb-2" id="sec33ExpectedAmtBanner"></div>
+              <div class="mb-2">
+                <label class="form-label small fw-bold text-muted mb-1">AMOUNT ACTUALLY RECEIVED (NGN)</label>
+                <input class="form-control rounded-3" name="deposit_amount" inputmode="decimal" placeholder="Exact NGN amount (e.g. 50000.00)">
+              </div>
+              <div class="mb-2">
+                <label class="form-label small fw-bold text-muted mb-1">UNIQUE BANK STATEMENT REFERENCE</label>
+                <input class="form-control rounded-3" name="deposit_reference" maxlength="100" minlength="6" placeholder="e.g. NIP/20261118/001 or bank session ID">
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="deposit_confirmed" value="1" id="sec33DepositConfirmed">
+                <label class="form-check-label small" for="sec33DepositConfirmed">I verified cleared funds on the platform bank statement, not only the applicant's screenshot.</label>
+              </div>
+            </div>
             <div class="mb-3"><label class="form-label small fw-bold text-muted">SECURITY PIN</label><input type="password" name="sec_pin" class="form-control rounded-3" required autocomplete="off"></div>
             <div class="mb-1"><label class="form-label small fw-bold text-muted">AUTHENTICATOR / EMAIL CODE <span class="fw-normal">(approve &amp; verify-payment)</span></label><input name="sec_factor" class="form-control rounded-3" placeholder="6-digit code"></div>
             <button type="button" name="sec33_send_code" class="btn btn-link btn-sm p-0" formnovalidate>Email me a code instead</button>
@@ -665,9 +788,27 @@ bc_adm_head("Pending Vendor Registrations", array("area" => "spadmin"));
       </div>
     </div>
     <script>
-    function sec33VrAction(action, id, title, text, btn) {
+    function sec33VrAction(action, id, title, text, btn, expectedAmt) {
         var modal = document.getElementById('sec33VrModal');
-        document.getElementById('manual-deposit-fields').hidden=action!=='mark_paid';
+        var depositBox = document.getElementById('manual-deposit-fields');
+        var isManual = (action === 'mark_paid');
+        depositBox.hidden = !isManual;
+        var amtBanner = document.getElementById('sec33ExpectedAmtBanner');
+        if (amtBanner) {
+            amtBanner.textContent = (isManual && expectedAmt) ? ('Expected Server Invoice: ₦' + expectedAmt) : '';
+        }
+        var amtInput = depositBox.querySelector('input[name="deposit_amount"]');
+        var refInput = depositBox.querySelector('input[name="deposit_reference"]');
+        var chkInput = depositBox.querySelector('input[name="deposit_confirmed"]');
+        [amtInput, refInput, chkInput].forEach(function (el) {
+            if (!el) return;
+            el.disabled = !isManual;
+            el.required = isManual;
+        });
+        if (amtInput) amtInput.value = (isManual && expectedAmt) ? expectedAmt : '';
+        if (refInput) refInput.value = '';
+        if (chkInput) chkInput.checked = false;
+
         document.getElementById('sec33VrAction').value = action;
         document.getElementById('sec33VrId').value = id;
         document.getElementById('sec33VrTitle').textContent = title;

@@ -166,7 +166,10 @@ bc_app_head("Bulk Shared Data, SME Data, Direct Data, Corporate Data | " . ($get
                                         ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, (string)$dtype, (string)$pname, (string)$row["val_1"], $base_price, (int)($get_logged_user_details["account_level"] ?? 1), (int)($row["api_id"] ?? 0))
                                         : ['is_promo' => false, 'effective_price' => $base_price, 'original_price' => $base_price];
                                     $eff_price = (float)$promo_res['effective_price'];
-                                    $promo_suffix = !empty($promo_res['is_promo']) ? (' [PROMO - Was ₦' . number_format($base_price, 2) . ']') : '';
+                                    $promo_savings = max(0.0, $base_price - $eff_price);
+                                    $promo_suffix = !empty($promo_res['is_promo'])
+                                        ? (' [PROMO · Was ₦' . number_format($base_price, 2) . ($promo_savings > 0 ? (' · Save ₦' . number_format($promo_savings, 2)) : '') . ']')
+                                        : '';
                                     $label = strtoupper($pname) . " " . strtoupper(str_replace("-", " ", $dtype)) . " " . str_replace("_", " ", $row["val_1"]) . " @ ₦" . number_format($eff_price, 2) . $promo_suffix . " (" . $row["val_3"] . " days)";
                                     $extra_attrs = !empty($promo_res['is_promo']) ? ' data-promo="1" data-original-price="' . htmlspecialchars((string)$base_price, ENT_QUOTES, 'UTF-8') . '"' : '';
                                     echo '<option product-category="'.$cat.'" data-price="'.htmlspecialchars((string)$eff_price, ENT_QUOTES, 'UTF-8').'"'.$extra_attrs.' value="'.$row["val_1"].'" hidden>'.$label.'</option>';

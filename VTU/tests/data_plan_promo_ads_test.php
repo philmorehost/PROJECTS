@@ -551,11 +551,64 @@ bc_promo_ads_delete($db, $vid, $id1);
 $r_del = bc_promo_resolve_data_plan_price($db, $vid, 'sme-data', 'mtn', '1gb_sme', 320.0, 1, 11);
 ok($r_del['is_promo'] === false && $r_del['effective_price'] === 320.0, "Deleted promos revert price to base 320");
 
+// 7b. Gateway-switch fallback, exact-API priority, savings/discount_percent & normalization
+$id_gw11 = bc_promo_ads_save($db, $vid, [
+    'title' => 'Gateway Switch Promo',
+    'hero_value' => '₦240',
+    'is_active' => 1,
+    'is_data_promo' => 1,
+    'promo_data_type' => 'sme-data',
+    'promo_network' => 'mtn',
+    'promo_api_id' => 11,
+    'promo_product_id' => 21,
+    'promo_plan_code' => '1gb_sme',
+    'promo_plan_label' => 'MTN 1GB SME',
+    'promo_price' => 240,
+    'promo_target_levels' => 'all',
+    'promo_starts_at' => '',
+    'promo_expires_at' => date('Y-m-d H:i:s', $now + 3600),
+]);
+$r_gw_fallback = bc_promo_resolve_data_plan_price($db, $vid, 'sme-data', 'mtn-data', '1GB SME', 320.0, 1, 99);
+ok($r_gw_fallback['is_promo'] === true && $r_gw_fallback['effective_price'] === 240.0, "Cross-API fallback resolves promo after gateway switch + code normalization");
+ok($r_gw_fallback['savings'] === 80.0 && $r_gw_fallback['discount_percent'] === 25, "Savings (80) and discount_percent (25%) calculated accurately");
+
+$id_gw99 = bc_promo_ads_save($db, $vid, [
+    'title' => 'Exact Gateway Override Promo',
+    'hero_value' => '₦260',
+    'is_active' => 1,
+    'is_data_promo' => 1,
+    'promo_data_type' => 'sme-data',
+    'promo_network' => 'mtn',
+    'promo_api_id' => 99,
+    'promo_product_id' => 21,
+    'promo_plan_code' => '1gb_sme',
+    'promo_plan_label' => 'MTN 1GB SME',
+    'promo_price' => 260,
+    'promo_target_levels' => 'all',
+    'promo_starts_at' => '',
+    'promo_expires_at' => date('Y-m-d H:i:s', $now + 3600),
+]);
+$r_gw_exact = bc_promo_resolve_data_plan_price($db, $vid, 'sme-data', 'mtn', '1gb_sme', 320.0, 1, 99);
+ok($r_gw_exact['is_promo'] === true && $r_gw_exact['effective_price'] === 260.0, "Exact api_id promo takes priority over cross-API fallback");
+bc_promo_ads_delete($db, $vid, $id_gw11);
+bc_promo_ads_delete($db, $vid, $id_gw99);
+
 // 8. Source wiring parity across SAAS & NON-SAAS
 foreach (['DGV7.0-SAAS', 'DGV7.0-NON-SAAS'] as $ed) {
     $base = __DIR__ . '/../' . $ed;
     ok(file_get_contents($base . '/func/bc-promo-ads.php') === file_get_contents(__DIR__ . '/../DGV7.0-SAAS/func/bc-promo-ads.php'), "$ed func/bc-promo-ads.php parity");
     ok(file_get_contents($base . '/bc-admin/AIMarketing.php') === file_get_contents(__DIR__ . '/../DGV7.0-SAAS/bc-admin/AIMarketing.php'), "$ed bc-admin/AIMarketing.php parity");
+    ok(file_get_contents($base . '/func/bc-vtu-shell.php') === file_get_contents(__DIR__ . '/../DGV7.0-SAAS/func/bc-vtu-shell.php'), "$ed func/bc-vtu-shell.php parity");
+    $aim_src = file_get_contents($base . '/bc-admin/AIMarketing.php');
+    ok(strpos($aim_src, "(\$save_and_activate || isset(\$_POST['is_active'])) ? 1 : 0") !== false, "$ed AIMarketing save_and_activate forces is_active=1");
+    ok(strpos($aim_src, "bc_promo_ads_toggle_active(\$connection_server, \$vendor_id, (int)\$choice, 1)") !== false, "$ed AIMarketing save_promo_display activates selected ad");
+    ok(strpos($aim_src, "promo_starts_at: '',") !== false, "$ed AIMarketing new data promo avoids browser clock skew");
+    $data_func_src = file_get_contents($base . '/web/func/data.php');
+    ok(strpos($data_func_src, "ORDER BY status DESC LIMIT 1") !== false, "$ed web/func/data.php prioritizes active status row");
+    ok(strpos($data_func_src, "userBalance(1) >= (float)\$discounted_amount") !== false, "$ed web/func/data.php checks wallet against discounted_amount");
+    ok(strpos($data_func_src, "Saved ₦") !== false, "$ed web/func/data.php logs original vs promo savings");
+    $shell_src = file_get_contents($base . '/func/bc-vtu-shell.php');
+    ok(strpos($shell_src, "Save ") !== false, "$ed bc-vtu-shell.php displays promo savings difference");
     ok(strpos(file_get_contents($base . '/func/bc-tables.php'), 'promo_expires_at') !== false, "$ed func/bc-tables.php has promo_expires_at");
     foreach ([
         '/web/func/data.php',
