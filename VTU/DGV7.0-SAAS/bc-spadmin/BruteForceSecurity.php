@@ -981,7 +981,7 @@ $short_ua = function ($ua) {
                 <div class="row g-3 align-items-end">
                   <div class="col-md-4"><label class="form-label small fw-bold text-muted">SECURITY PIN</label><input type="password" name="sec33_pin" class="form-control rounded-3" required></div>
                   <div class="col-md-4"><label class="form-label small fw-bold text-muted">AUTHENTICATOR CODE (or email OTP)</label><input name="sec33_factor" class="form-control rounded-3" required placeholder="6-digit code"></div>
-                  <div class="col-md-4"><button name="logout-all-sessions" class="btn btn-danger rounded-pill px-4 fw-bold w-100"><i class="bi bi-eject"></i> Logout ALL Sessions</button><button name="sec33_send_code" class="btn btn-outline-secondary rounded-pill px-4 fw-bold w-100 mt-2" formnovalidate>Email me a code instead</button></div>
+                  <div class="col-md-4"><button name="logout-all-sessions" class="btn btn-danger rounded-pill px-4 fw-bold w-100"><i class="bi bi-eject"></i> Logout ALL Sessions</button><button type="button" name="sec33_send_code" class="btn btn-outline-secondary rounded-pill px-4 fw-bold w-100 mt-2" formnovalidate>Email me a code instead</button></div>
                 </div>
               </form>
             </div>
@@ -1018,8 +1018,5 @@ $short_ua = function ($ua) {
         </div>
       </div>
 </section>
+<script src="../asset/bc-admin-inline-otp.js?v=<?php echo substr(hash_file('sha256', __DIR__ . '/../asset/bc-admin-inline-otp.js'), 0, 12); ?>" defer></script>
 <?php bc_adm_foot(array("area" => "spadmin")); ?>
-</body>
-</html>
-
-<script src="../asset/bc-admin-inline-otp.js" defer></script>

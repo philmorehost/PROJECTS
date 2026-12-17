@@ -74,6 +74,5 @@ bc_adm_head("Upgrade User | Super Admin", array("area" => "spadmin", "keep_sessi
     
 
 
+<script src="../asset/bc-admin-inline-otp.js?v=<?php echo substr(hash_file('sha256', __DIR__ . '/../asset/bc-admin-inline-otp.js'), 0, 12); ?>" defer></script>
 <?php bc_adm_foot(array("area" => "spadmin")); ?>
-
-<script src="../asset/bc-admin-inline-otp.js" defer></script>

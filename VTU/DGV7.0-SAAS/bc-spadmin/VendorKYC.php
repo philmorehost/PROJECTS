@@ -390,7 +390,7 @@ if (!empty($_SESSION['product_purchase_response'])) {
                   <div class="col-md-3 d-flex gap-2">
                     <button name="vendor_kyc_decision" value="approve" class="btn btn-success rounded-pill fw-bold flex-fill" onclick="return confirm('Approve this vendor compliance file?');">Approve</button>
                     <button name="vendor_kyc_decision" value="reject" class="btn btn-outline-danger rounded-pill fw-bold flex-fill">Reject</button>
-                    <button name="sec33_send_code" class="btn btn-outline-secondary rounded-pill fw-bold" formnovalidate title="Email me a code">✉</button>
+                    <button type="button" name="sec33_send_code" class="btn btn-outline-secondary rounded-pill fw-bold" formnovalidate title="Email me a code">✉</button>
                   </div>
                 </form>
                 <?php else: ?>
@@ -480,5 +480,5 @@ if (!empty($_SESSION['product_purchase_response'])) {
         });
     });
     </script>
+<script src="../asset/bc-admin-inline-otp.js?v=<?php echo substr(hash_file('sha256', __DIR__ . '/../asset/bc-admin-inline-otp.js'), 0, 12); ?>" defer></script>
 <?php bc_adm_foot(array("area" => "spadmin")); ?>
-<script src="../asset/bc-admin-inline-otp.js" defer></script>

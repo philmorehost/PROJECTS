@@ -701,7 +701,7 @@ bc_adm_head("KYC Management | " . ($get_all_super_admin_site_details["site_title
                   <form method="post" action="KYCManagement.php" class="mt-2">
                     <?php echo bc_csrf_field(); ?>
                     <input type="hidden" name="return_status" value="<?php echo $status_filter; ?>">
-                    <button type="submit" name="sec33_send_code" class="btn btn-outline-secondary btn-sm rounded-pill">Email me a verification code</button>
+                    <button type="button" name="sec33_send_code" class="btn btn-outline-secondary btn-sm rounded-pill">Email me a verification code</button>
                   </form>
                 </div>
               </div>
@@ -948,6 +948,5 @@ bc_adm_head("KYC Management | " . ($get_all_super_admin_site_details["site_title
     
 
 
+<script src="../asset/bc-admin-inline-otp.js?v=<?php echo substr(hash_file('sha256', __DIR__ . '/../asset/bc-admin-inline-otp.js'), 0, 12); ?>" defer></script>
 <?php bc_adm_foot(array("area" => "admin")); ?>
-
-<script src="../asset/bc-admin-inline-otp.js" defer></script>

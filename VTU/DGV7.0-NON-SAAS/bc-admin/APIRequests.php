@@ -170,7 +170,7 @@ bc_adm_head("API Access Requests | Admin", array("area" => "admin"));
             <p class="text-muted small" id="sec33Text"></p>
             <div class="mb-3"><label class="form-label small fw-bold text-muted">SECURITY PIN</label><input type="password" name="sec_pin" class="form-control rounded-3" required autocomplete="off"></div>
             <div class="mb-1"><label class="form-label small fw-bold text-muted">AUTHENTICATOR / EMAIL CODE <span class="fw-normal">(approvals)</span></label><input name="sec_factor" class="form-control rounded-3" placeholder="6-digit code"></div>
-            <button type="submit" name="sec33_send_code" class="btn btn-link btn-sm p-0" formnovalidate>Email me a code instead</button>
+            <button type="button" name="sec33_send_code" class="btn btn-link btn-sm p-0" formnovalidate>Email me a code instead</button>
           </div>
           <div class="modal-footer border-0"><button type="button" class="btn btn-outline-secondary rounded-pill" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger rounded-pill px-4 fw-bold" id="sec33Btn">Confirm</button></div>
         </form>
@@ -187,6 +187,5 @@ bc_adm_head("API Access Requests | Admin", array("area" => "admin"));
     }
     </script>
 
+<script src="../asset/bc-admin-inline-otp.js?v=<?php echo substr(hash_file('sha256', __DIR__ . '/../asset/bc-admin-inline-otp.js'), 0, 12); ?>" defer></script>
 <?php bc_adm_foot(array("area" => "admin")); ?>
-
-<script src="../asset/bc-admin-inline-otp.js" defer></script>
