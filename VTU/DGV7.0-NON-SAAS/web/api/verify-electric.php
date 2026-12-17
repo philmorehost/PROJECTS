@@ -22,11 +22,12 @@ if ($select_vendor_table) {
 
 	$get_vendor_details = $select_vendor_table;
 	$api_key_sanitized = mysqli_real_escape_string($connection_server, bc_fintech_api_credential(trim(strip_tags($get_api_post_info["api_key"] ?? "")), $vendor_id));
-$purchase_method = bc_api_is_app_session(isset($api_post_info_from_app) && is_array($api_post_info_from_app)) ? "app" : "api";
+	$is_app_session = bc_api_is_app_session(isset($api_post_info_from_app) && is_array($api_post_info_from_app));
+	$purchase_method = $is_app_session ? "app" : "api";
 	$get_user_detail_via_apikey = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='" . $get_vendor_details["id"] . "' && api_key='" . $api_key_sanitized . "' LIMIT 1");
 	$get_logged_user_details = mysqli_fetch_array($get_user_detail_via_apikey);
 	if (mysqli_num_rows($get_user_detail_via_apikey) == 1) {
-		if (($get_logged_user_details["api_status"] == 1 || $purchase_method == "app") && $get_logged_user_details["status"] == 1) {
+		if (($get_logged_user_details["api_status"] == 1 || $is_app_session) && (int)$get_logged_user_details["status"] === 1 && empty($get_logged_user_details["is_blocked"])) {
 			$action_function = 3;
 			$_SESSION["user_session"] = $get_logged_user_details["username"];
 			include_once("../func/electric.php");
@@ -34,9 +35,9 @@ $purchase_method = bc_api_is_app_session(isset($api_post_info_from_app) && is_ar
 			$api_json_response_encode = $json_response_encode;
 			alterUser($get_logged_user_details["username"], "last_login", date('Y-m-d H:i:s.u'));
 			unset($_SESSION["user_session"]);
-		}
-
-		if ($get_logged_user_details["api_status"] == 2 && $purchase_method != "app") {
+		} elseif ((int)$get_logged_user_details["status"] !== 1 || !empty($get_logged_user_details["is_blocked"])) {
+			$api_json_response_encode = json_encode(["status" => "failed", "desc" => "Your account is currently suspended or blocked."], true);
+		} elseif (!$is_app_session && (int)$get_logged_user_details["api_status"] !== 1) {
 			//API approval needed, Contact Admin
 			$json_response_array = array("status" => "failed", "desc" => "API approval needed, Contact Admin");
 			$api_json_response_encode = json_encode($json_response_array, true);

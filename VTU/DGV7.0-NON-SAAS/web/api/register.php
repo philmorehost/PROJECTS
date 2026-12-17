@@ -103,7 +103,7 @@ $has_country_col = function_exists('bc_ensure_user_country_column') && bc_ensure
 $country_col_sql = $has_country_col ? ", country" : "";
 $country_val_sql = $has_country_col ? ", '$country'" : "";
 $query = "INSERT INTO sas_users (vendor_id, email, username, password, phone_number, balance, firstname, lastname, home_address{$country_col_sql}, referral_id, account_level, api_key, api_key_created_at, api_key_expires_at, last_login, api_status, status)
-          VALUES ('$vendor_id', '$email', '$user', '$md5_pass', '$phone', '0', '$first', '$last', '$address'{$country_val_sql}, '$referral_id', '1', '$api_key_sql', NOW(), DATE_ADD(NOW(), INTERVAL $personal_key_secs SECOND), '$last_login', '1', '1')";
+          VALUES ('$vendor_id', '$email', '$user', '$md5_pass', '$phone', '0', '$first', '$last', '$address'{$country_val_sql}, '$referral_id', '1', '$api_key_sql', NOW(), DATE_ADD(NOW(), INTERVAL $personal_key_secs SECOND), '$last_login', '2', '1')";
 
 if (mysqli_query($connection_server, $query)) {
     $new_id = (int)mysqli_insert_id($connection_server);

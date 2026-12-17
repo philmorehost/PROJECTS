@@ -25,10 +25,9 @@ $purchase_method = bc_api_is_app_session(isset($api_post_info_from_app) && is_ar
     }
 
     $get_logged_user_details = mysqli_fetch_array($get_user_query);
-    $purchase_method = "api";
 
     if (mysqli_num_rows($get_user_query) == 1) {
-        if (($get_logged_user_details["api_status"] == 1 || $purchase_method == "app") && $get_logged_user_details["status"] == 1) {
+        if (($get_logged_user_details["api_status"] == 1 || $purchase_method == "app") && (int)$get_logged_user_details["status"] === 1 && empty($get_logged_user_details["is_blocked"])) {
 
             $betting_providers = ['msport', 'naijabet', 'nairabet', 'bet9ja-agent', 'betland', 'betlion', 'supabet', 'bet9ja', 'bangbet', 'betking', '1xbet', 'betway', 'merrybet', 'mlotto', 'western-lotto', 'hallabet', 'green-lotto'];
             $plans_response = ["BETTING_PROVIDERS" => []];
