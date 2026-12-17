@@ -28,7 +28,7 @@ function bc_app_normalized_token_from_legacy_body($input = null, $provided_api_k
         return '';
     }
     foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION', 'HTTP_X_APP_TOKEN'] as $header) {
-        if (array_key_exists($header, $_SERVER)) return '';
+        if (isset($_SERVER[$header]) && trim((string)$_SERVER[$header]) !== '') return '';
     }
     $candidates = [];
     if (is_string($provided_api_key) && $provided_api_key !== '') $candidates[] = $provided_api_key;
