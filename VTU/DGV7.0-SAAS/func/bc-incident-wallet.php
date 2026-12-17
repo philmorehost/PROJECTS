@@ -156,7 +156,40 @@ function bc_incident_wallet_post($vendor, $username, $direction, $product, $labe
         if (function_exists('sendVendorEmail')) {
             $recipient=(string)($row['email'] ?? '');
             $notice_desc = (!$is_vendor && function_exists('bc_mask_provider_names')) ? bc_mask_provider_names((string)$description) : (string)$description;
-            if (is_string($recipient) && filter_var($recipient,FILTER_VALIDATE_EMAIL)) sendVendorEmail($recipient,'Wallet transaction recorded',htmlspecialchars("Reference: $reference | $direction NGN $charged | Balance: $after | $notice_desc",ENT_QUOTES,'UTF-8'));
+            if (is_string($recipient) && filter_var($recipient,FILTER_VALIDATE_EMAIL)) {
+                $prev_vid = $GLOBALS['vendor_id'] ?? null;
+                if (empty($GLOBALS['vendor_id']) && $vid > 0) $GLOBALS['vendor_id'] = $vid;
+                try {
+                    if (!function_exists('bc_wallet_notice_email') && is_file(__DIR__ . '/email-design.php')) {
+                        require_once __DIR__ . '/email-design.php';
+                    }
+                    $firstname = (!$is_vendor && !empty($GLOBALS['get_logged_user_details']['firstname']) && strcasecmp((string)($GLOBALS['get_logged_user_details']['username'] ?? ''), $username) === 0)
+                        ? (string)$GLOBALS['get_logged_user_details']['firstname']
+                        : '';
+                    if (function_exists('bc_wallet_notice_email')) {
+                        $notice = bc_wallet_notice_email(array(
+                            'direction' => $direction,
+                            'label' => $label,
+                            'reference' => $reference,
+                            'amount' => $amount,
+                            'charged' => $charged,
+                            'before' => $before,
+                            'after' => $after,
+                            'description' => $notice_desc,
+                            'status' => $status,
+                            'firstname' => $firstname,
+                            'is_vendor' => $is_vendor,
+                        ));
+                        sendVendorEmail($recipient, $notice['subject'], $notice['body']);
+                    } else {
+                        $clean_desc = trim((string)preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($notice_desc), ENT_QUOTES, 'UTF-8')));
+                        sendVendorEmail($recipient, 'Wallet transaction recorded', htmlspecialchars("Reference: $reference | $direction NGN " . number_format((float)$charged, 2) . " | Balance: NGN " . number_format((float)$after, 2) . " | $clean_desc", ENT_QUOTES, 'UTF-8'));
+                    }
+                } finally {
+                    if ($prev_vid === null) unset($GLOBALS['vendor_id']);
+                    else $GLOBALS['vendor_id'] = $prev_vid;
+                }
+            }
         }
     } catch(Throwable $ignored) { error_log('[WALLET_NOTICE] Delivery failed after committed transaction.'); }
     $finished=microtime(true);

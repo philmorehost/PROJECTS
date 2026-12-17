@@ -81,6 +81,14 @@ function bc_email_logo_mime($path) {
 }
 function bc_email_embed_logo($mailer,$html) {
     $brand=bc_email_brand();
+    if (!empty($brand['app_icon_path']) && is_file($brand['app_icon_path']) && strpos($html,htmlspecialchars($brand['app_icon_url'],ENT_QUOTES,'UTF-8'))!==false) {
+        try {
+            $ext = ['image/png'=>'png','image/jpeg'=>'jpg','image/gif'=>'gif'][$brand['app_icon_mime']] ?? 'png';
+            if ($mailer->addEmbeddedImage($brand['app_icon_path'],'bc-android-app-icon','android-app.'.$ext,'base64',$brand['app_icon_mime'])) {
+                $html=str_replace('src="'.htmlspecialchars($brand['app_icon_url'],ENT_QUOTES,'UTF-8').'"','src="cid:bc-android-app-icon"',$html);
+            }
+        } catch (Throwable $e) { /* Public HTTPS image remains usable on transport failure. */ }
+    }
     if (!empty($brand['logo_path']) && is_file($brand['logo_path']) && strpos($html,htmlspecialchars($brand['logo_url'],ENT_QUOTES,'UTF-8'))!==false) {
         try {
             if ($mailer->addEmbeddedImage($brand['logo_path'],'bc-brand-logo','logo.'.(['image/png'=>'png','image/jpeg'=>'jpg','image/gif'=>'gif'][$brand['logo_mime']] ?? 'png'),'base64',$brand['logo_mime'])) {

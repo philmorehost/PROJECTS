@@ -57,6 +57,7 @@ function bc_email_brand() {
     $color = '';
     $support = '';
     $apk = '';
+    $android_app_url = '';
     if ($connection_server instanceof mysqli && $vendor_id > 0) {
         $sq = @mysqli_query($connection_server, "SELECT site_title, primary_color, apk_download_url FROM sas_site_details WHERE vendor_id='$vendor_id' LIMIT 1");
         if ($sq === false) {
@@ -66,6 +67,10 @@ function bc_email_brand() {
             $site_name = trim((string)($sr['site_title'] ?? ''));
             $color = (string)($sr['primary_color'] ?? '');
             $apk = trim((string)($sr['apk_download_url'] ?? ''));
+        }
+        $aq = @mysqli_query($connection_server, "SELECT android_app_url FROM sas_site_details WHERE vendor_id='$vendor_id' LIMIT 1");
+        if ($aq && ($ar = mysqli_fetch_assoc($aq))) {
+            $android_app_url = trim((string)($ar['android_app_url'] ?? ''));
         }
         $tq = @mysqli_query($connection_server, "SELECT primary_color FROM sas_vendor_style_templates WHERE vendor_id='$vendor_id' LIMIT 1");
         if ($tq && ($tr = mysqli_fetch_assoc($tq)) && preg_match('/^#[0-9a-fA-F]{6}$/', (string)($tr['primary_color'] ?? ''))) {
@@ -80,6 +85,15 @@ function bc_email_brand() {
             if ($vendor_host !== '') $host = $vendor_host;
         }
     }
+    $resolved_apk = '';
+    foreach (array($apk, $android_app_url) as $candidate_app_url) {
+        if ($candidate_app_url === '') continue;
+        $safe_app_url = bc_email_asset_url($candidate_app_url, $host);
+        if ($safe_app_url !== '' && stripos($safe_app_url, 'cid:') !== 0) {
+            $resolved_apk = $safe_app_url;
+            break;
+        }
+    }
     if ($site_name === '' && $connection_server instanceof mysqli) {
         $pq = mysqli_query($connection_server, "SELECT site_title FROM sas_super_admin_site_details LIMIT 1");
         if ($pq && ($pr = mysqli_fetch_assoc($pq))) $site_name = trim((string)($pr['site_title'] ?? ''));
@@ -91,6 +105,9 @@ function bc_email_brand() {
     $logo_path = __DIR__ . '/../uploaded-image/' . $logo_key . '_logo.png';
     $logo_mime = $host !== '' ? bc_email_logo_mime($logo_path) : '';
     $has_logo = $logo_mime !== '';
+    $app_icon_path = __DIR__ . '/../asset/google-play-download.png';
+    $app_icon_mime = $host !== '' ? bc_email_logo_mime($app_icon_path) : '';
+    $has_app_icon = $app_icon_mime !== '';
     $brand = array(
         'vendor_id' => $vendor_id,
         'site_name' => $site_name,
@@ -98,10 +115,13 @@ function bc_email_brand() {
         'dark' => bc_email_shade($color, 0.72),
         'support_email' => $support,
         'host' => $host,
-        'apk_url' => $apk,
+        'apk_url' => $resolved_apk,
         'logo_url' => $has_logo ? 'https://' . $host . '/uploaded-image/' . $logo_key . '_logo.png?v=' . (int)filemtime($logo_path) : '',
         'logo_path' => $has_logo ? $logo_path : '',
         'logo_mime' => $logo_mime,
+        'app_icon_url' => $has_app_icon ? 'https://' . $host . '/asset/google-play-download.png?v=' . (int)filemtime($app_icon_path) : '',
+        'app_icon_path' => $has_app_icon ? $app_icon_path : '',
+        'app_icon_mime' => $app_icon_mime,
     );
     return $brand;
 }
@@ -136,6 +156,103 @@ function bc_otp_email($code, $purpose, $firstname = '', $expiry = '10 minutes') 
     );
 }
 
+function bc_wallet_notice_email($params) {
+    $direction = strtolower(trim((string)($params['direction'] ?? 'credit'))) === 'debit' ? 'debit' : 'credit';
+    $label = trim(strip_tags((string)($params['label'] ?? ($direction === 'credit' ? 'Wallet Credit' : 'Wallet Debit'))));
+    if ($label === '') $label = $direction === 'credit' ? 'Wallet Credit' : 'Wallet Debit';
+    $is_refund = ($direction === 'credit' && strcasecmp($label, 'Refund') === 0);
+    $reference = trim(strip_tags((string)($params['reference'] ?? '')));
+    $charged_num = (float)($params['charged'] ?? ($params['amount'] ?? 0));
+    $before_num = isset($params['before']) && is_numeric($params['before']) ? (float)$params['before'] : null;
+    $after_num = (float)($params['after'] ?? 0);
+    $fmt_charged = 'NGN ' . number_format($charged_num, 2, '.', ',');
+    $fmt_before = $before_num !== null ? 'NGN ' . number_format($before_num, 2, '.', ',') : '';
+    $fmt_after = 'NGN ' . number_format($after_num, 2, '.', ',');
+    $status_int = (int)($params['status'] ?? 1);
+    $status_text = $status_int === 1 ? ($is_refund ? 'Refund Credited' : 'Completed') : ($status_int === 2 ? 'Pending' : 'Failed');
+    $raw_desc = html_entity_decode(strip_tags((string)($params['description'] ?? '')), ENT_QUOTES, 'UTF-8');
+    $clean_desc = trim((string)preg_replace('/\s+/', ' ', $raw_desc));
+    $date_str = trim((string)($params['date'] ?? date('d M Y, h:i A')));
+    $firstname = trim(strip_tags((string)($params['firstname'] ?? '')));
+    $greeting = $firstname !== '' ? 'Hello ' . htmlspecialchars($firstname, ENT_QUOTES, 'UTF-8') . ',' : 'Hello,';
+
+    if ($status_int === 2) {
+        $badge_label = 'PENDING';
+        $card_bg = '#fffbeb';
+        $card_border = '#fde68a';
+        $accent_color = '#b45309';
+        $pill_bg = '#fef3c7';
+    } elseif ($status_int === 3) {
+        $badge_label = 'FAILED';
+        $card_bg = '#fef2f2';
+        $card_border = '#fecaca';
+        $accent_color = '#b91c1c';
+        $pill_bg = '#fee2e2';
+    } elseif ($direction === 'credit') {
+        $badge_label = $is_refund ? 'REFUND CREDITED' : 'WALLET CREDIT';
+        $card_bg = '#f0fdf4';
+        $card_border = '#bbf7d0';
+        $accent_color = '#15803d';
+        $pill_bg = '#dcfce7';
+    } else {
+        $badge_label = 'WALLET DEBIT';
+        $card_bg = '#fef2f2';
+        $card_border = '#fecaca';
+        $accent_color = '#b91c1c';
+        $pill_bg = '#fee2e2';
+    }
+
+    $sign = $direction === 'credit' ? '+ ' : '- ';
+    $summary_line = $is_refund
+        ? 'A refund has been credited back to your wallet.'
+        : ($direction === 'credit' ? 'Your wallet has been credited successfully.' : 'A debit transaction has been recorded on your wallet.');
+    $subject_kind = $is_refund ? 'Refund Credited' : ($direction === 'credit' ? 'Credit Alert' : 'Debit Alert');
+    $subject = 'Wallet Transaction: ' . $subject_kind . ' (' . $fmt_charged . ')';
+
+    $rows = array();
+    $rows[] = array('Transaction Type', $label);
+    if ($reference !== '') $rows[] = array('Reference', $reference, true);
+    $rows[] = array('Amount', $fmt_charged);
+    if ($fmt_before !== '') $rows[] = array('Previous Balance', $fmt_before);
+    $rows[] = array('New Balance', $fmt_after, false, true);
+    $rows[] = array('Status', $status_text);
+    $rows[] = array('Date & Time', $date_str);
+    if ($clean_desc !== '') $rows[] = array('Description', $clean_desc);
+
+    $rows_html = '';
+    $row_count = count($rows);
+    foreach ($rows as $idx => $r) {
+        $border_css = ($idx < $row_count - 1) ? 'border-bottom:1px solid #eef2f7;' : '';
+        $is_mono = !empty($r[2]);
+        $is_bold_highlight = !empty($r[3]);
+        $val_style = 'padding:11px 16px;' . $border_css . 'color:' . ($is_bold_highlight ? $accent_color : '#0f172a') . ';font-size:13.5px;font-weight:' . ($is_bold_highlight ? '700' : '600') . ';font-family:' . ($is_mono ? 'Consolas,Monaco,monospace' : 'Arial,Helvetica,sans-serif') . ';vertical-align:top;word-break:break-word;';
+        $rows_html .= '<tr>'
+            . '<td style="padding:11px 16px;' . $border_css . 'color:#64748b;font-size:13px;font-family:Arial,Helvetica,sans-serif;vertical-align:top;white-space:nowrap;">' . htmlspecialchars($r[0], ENT_QUOTES, 'UTF-8') . '</td>'
+            . '<td align="right" style="' . $val_style . '">' . htmlspecialchars((string)$r[1], ENT_QUOTES, 'UTF-8') . '</td>'
+            . '</tr>';
+    }
+
+    $preheader = htmlspecialchars($badge_label . ': ' . $fmt_charged . ' | Balance: ' . $fmt_after . ($reference !== '' ? ' | Ref: ' . $reference : ''), ENT_QUOTES, 'UTF-8');
+    $body = '<span style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;overflow:hidden;mso-hide:all;">' . $preheader . '</span>'
+        . '<p style="margin:0 0 10px 0;color:#0f172a;font-size:15px;font-weight:700;">' . $greeting . '</p>'
+        . '<p style="margin:0 0 18px 0;color:#475569;font-size:14.5px;line-height:1.55;">' . htmlspecialchars($summary_line, ENT_QUOTES, 'UTF-8') . '</p>'
+        . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:' . $card_bg . ';border:1px solid ' . $card_border . ';border-radius:12px;margin:0 0 18px 0;">'
+        . '<tr><td style="padding:18px 18px;text-align:center;">'
+        . '<span style="display:inline-block;padding:4px 12px;background-color:' . $pill_bg . ';color:' . $accent_color . ';border-radius:999px;font-size:11px;font-weight:700;letter-spacing:1px;font-family:Arial,Helvetica,sans-serif;">' . $badge_label . '</span>'
+        . '<div style="margin-top:10px;color:' . $accent_color . ';font-size:26px;font-weight:800;letter-spacing:-0.3px;font-family:Arial,Helvetica,sans-serif;">' . htmlspecialchars($sign . $fmt_charged, ENT_QUOTES, 'UTF-8') . '</div>'
+        . '<div style="margin-top:6px;color:#475569;font-size:13px;font-family:Arial,Helvetica,sans-serif;">New Balance: <strong style="color:#0f172a;">' . htmlspecialchars($fmt_after, ENT_QUOTES, 'UTF-8') . '</strong></div>'
+        . '</td></tr></table>'
+        . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:0 0 18px 0;">'
+        . $rows_html
+        . '</table>'
+        . '<p style="margin:0;color:#64748b;font-size:12.5px;line-height:1.5;">If you did not authorize or recognize this transaction, please contact our support team immediately.</p>';
+
+    return array(
+        'subject' => $subject,
+        'body' => $body,
+    );
+}
+
 function mailDesignTemplate($title, $message, $details_array, $show_app = true) {
     global $connection_server;
 
@@ -145,11 +262,11 @@ function mailDesignTemplate($title, $message, $details_array, $show_app = true) 
         $message = bc_extractEmailBodyContent($message);
     }
 
-    $message = bc_email_prepare_assets($message, bc_email_brand()['host']);
+    $brand = bc_email_brand();
+    $message = bc_email_prepare_assets($message, $brand['host']);
     $mail_title = !empty(trim(strip_tags($title))) ? trim(strip_tags($title)) : 'Notification';
     $mail_message = str_replace("\n", "<br/>", trim($message));
 
-    $brand = bc_email_brand();
     $website_url = $brand['host'];
     $primary_color = $brand['color'];
     $dark_color = $brand['dark'];
@@ -164,11 +281,17 @@ function mailDesignTemplate($title, $message, $details_array, $show_app = true) 
     // Optional label => value details (transaction receipts pass these in).
     $details_html = '';
     if (is_array($details_array)) {
-        $rows = '';
+        $clean_rows = array();
         foreach ($details_array as $k => $v) {
             if (!is_string($k) || $v === null || $v === '') continue;
-            $rows .= '<tr><td style="padding:9px 16px;border-bottom:1px solid #eef2f7;color:#64748b;font-size:13px;font-family:Arial,Helvetica,sans-serif;">' . htmlspecialchars($k, ENT_QUOTES, 'UTF-8') . '</td>'
-                . '<td align="right" style="padding:9px 16px;border-bottom:1px solid #eef2f7;color:#0f172a;font-size:14px;font-weight:600;font-family:Arial,Helvetica,sans-serif;">' . htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8') . '</td></tr>';
+            $clean_rows[] = array($k, (string)$v);
+        }
+        $rows = '';
+        $total_rows = count($clean_rows);
+        foreach ($clean_rows as $idx => $pair) {
+            $border_css = ($idx < $total_rows - 1) ? 'border-bottom:1px solid #eef2f7;' : '';
+            $rows .= '<tr><td style="padding:10px 16px;' . $border_css . 'color:#64748b;font-size:13px;font-family:Arial,Helvetica,sans-serif;vertical-align:top;white-space:nowrap;">' . htmlspecialchars($pair[0], ENT_QUOTES, 'UTF-8') . '</td>'
+                . '<td align="right" style="padding:10px 16px;' . $border_css . 'color:#0f172a;font-size:13.5px;font-weight:600;font-family:Arial,Helvetica,sans-serif;vertical-align:top;word-break:break-word;">' . htmlspecialchars($pair[1], ENT_QUOTES, 'UTF-8') . '</td></tr>';
         }
         if ($rows !== '') {
             $details_html = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:20px 0;">' . $rows . '</table>';
@@ -199,43 +322,50 @@ function mailDesignTemplate($title, $message, $details_array, $show_app = true) 
         $chips = '';
         foreach ($services_list as $key => $data) {
             if (isset($sc_settings[$key]) && $sc_settings[$key] != 1) continue;
-            $chips .= '<a href="' . $base_url . $data['link'] . '" style="display:inline-block;padding:7px 13px;background-color:#eef4ff;border:1px solid #dbe7ff;border-radius:999px;text-decoration:none;color:' . $dark_color . ';font-size:12px;margin:3px;font-family:Arial,Helvetica,sans-serif;font-weight:700;">' . $data['label'] . '</a>';
+            $chips .= '<a href="' . $base_url . $data['link'] . '" style="display:inline-block;padding:7px 14px;background-color:#f1f5f9;border:1px solid #e2e8f0;border-radius:999px;text-decoration:none;color:' . $dark_color . ';font-size:12px;margin:4px;font-family:Arial,Helvetica,sans-serif;font-weight:700;">' . $data['label'] . '</a>';
         }
         if ($chips !== '') {
-            $services_html = '<tr><td style="padding:22px 25px 6px 25px;border-top:1px solid #eef2f7;text-align:center;">'
-                . '<p style="margin:0 0 10px 0;color:#94a3b8;font-size:11px;letter-spacing:2px;font-family:Arial,Helvetica,sans-serif;font-weight:700;">QUICK SERVICES</p>' . $chips . '</td></tr>';
+            $services_html = '<tr><td style="padding:20px 25px 18px 25px;border-top:1px solid #eef2f7;text-align:center;">'
+                . '<p style="margin:0 0 10px 0;color:#94a3b8;font-size:11px;letter-spacing:1.8px;font-family:Arial,Helvetica,sans-serif;font-weight:700;">QUICK SERVICES</p>' . $chips . '</td></tr>';
         }
     }
 
     $app_section_html = '';
     if ($show_app && $base_url !== '') {
-        // Text CTA works in Gmail/Outlook even when all remote images are blocked.
         $app_url = bc_email_asset_url($brand['apk_url'], $brand['host']);
         if ($app_url === '' || stripos($app_url, 'cid:') === 0) $app_url = $base_url . '/DownloadApp.php';
-        $app_cta = '<a href="' . htmlspecialchars($app_url, ENT_QUOTES, 'UTF-8') . '" target="_blank" rel="noopener" style="display:inline-block;padding:12px 22px;background-color:' . $primary_color . ';color:#ffffff;text-decoration:none;border-radius:8px;font-family:Arial,Helvetica,sans-serif;font-weight:700;">Download the app</a>';
-        $app_section_html = '<tr><td style="padding:20px 25px;background-color:#f8fafc;text-align:center;border-top:1px solid #eef2f7;">'
-            . '<p style="margin:0;font-size:12px;color:#64748b;font-weight:700;letter-spacing:1.5px;font-family:Arial,Helvetica,sans-serif;">GET THE APP</p>'
-            . '<div style="margin-top:10px;">' . $app_cta . '</div></td></tr>';
+        $app_url_e = htmlspecialchars($app_url, ENT_QUOTES, 'UTF-8');
+        $app_icon_html = '';
+        if (!empty($brand['app_icon_url'])) {
+            $app_icon_html = '<div style="margin-top:10px;"><a href="' . $app_url_e . '" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;">'
+                . '<img src="' . htmlspecialchars($brand['app_icon_url'], ENT_QUOTES, 'UTF-8') . '" alt="Get it on Google Play" style="height:46px;width:auto;display:block;border:0;border-radius:8px;margin:0 auto;">'
+                . '</a></div>';
+        }
+        $app_cta = '<div style="margin-top:10px;"><a href="' . $app_url_e . '" target="_blank" rel="noopener" style="display:inline-block;padding:9px 20px;background-color:' . $primary_color . ';color:#ffffff !important;text-decoration:none;border-radius:999px;font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:13px;">Download the app</a></div>';
+        $app_section_html = '<tr><td style="padding:22px 25px;background-color:#f8fafc;text-align:center;border-top:1px solid #eef2f7;">'
+            . '<p style="margin:0;font-size:11px;color:#64748b;font-weight:700;letter-spacing:1.8px;font-family:Arial,Helvetica,sans-serif;">GET THE ANDROID APP</p>'
+            . $app_icon_html
+            . $app_cta . '</td></tr>';
     }
 
     $logo_html = $brand['logo_url'] !== ''
-        ? '<img src="' . htmlspecialchars($brand['logo_url'], ENT_QUOTES, 'UTF-8') . '" alt="' . $site_name_e . '" style="max-height:44px;width:auto;background-color:#ffffff;border-radius:10px;padding:6px 10px;">'
-        : '<span style="display:inline-block;background-color:#ffffff;color:' . $dark_color . ';font-family:Arial,Helvetica,sans-serif;font-weight:800;font-size:20px;border-radius:10px;padding:8px 14px;">' . $site_name_e . '</span>';
+        ? '<img src="' . htmlspecialchars($brand['logo_url'], ENT_QUOTES, 'UTF-8') . '" alt="' . $site_name_e . '" style="max-height:46px;width:auto;background-color:#ffffff;border-radius:12px;padding:6px 10px;">'
+        : '<span style="display:inline-block;background-color:#ffffff;color:' . $dark_color . ';font-family:Arial,Helvetica,sans-serif;font-weight:800;font-size:20px;border-radius:12px;padding:8px 16px;">' . $site_name_e . '</span>';
 
     $html = '<!-- bc-email-shell:v2 --><div style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;overflow:hidden;mso-hide:all;">' . $preheader . '</div>'
     . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;background-color:#edf1f6;">'
     . '<tr><td align="center" style="padding:28px 12px 36px 12px;">'
-    . '<table role="presentation" width="600" cellspacing="0" cellpadding="0" style="background-color:#ffffff;margin:0 auto;width:100%;max-width:600px;border-spacing:0;border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(15,23,42,0.10);">'
+    . '<table role="presentation" width="600" cellspacing="0" cellpadding="0" style="background-color:#ffffff;margin:0 auto;width:100%;max-width:600px;border-spacing:0;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;">'
     . '<tr><td align="center" style="background-color:' . $primary_color . ';padding:26px 25px 22px 25px;text-align:center;">'
     . $logo_html
     . '<div style="color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:19px;font-weight:800;margin-top:10px;letter-spacing:0.2px;">' . $site_name_e . '</div>'
-    . '<div style="color:rgba(255,255,255,0.85);font-family:Arial,Helvetica,sans-serif;font-size:12.5px;margin-top:3px;">Fast payments, data, airtime &amp; bills — done in seconds.</div>'
+    . '<div style="color:#f1f5f9;font-family:Arial,Helvetica,sans-serif;font-size:12.5px;margin-top:4px;">Fast payments, data, airtime &amp; bills — done in seconds.</div>'
     . '</td></tr>'
-    . '<tr><td style="padding:30px 28px 8px 28px;line-height:1.65;font-family:Arial,Helvetica,sans-serif;">'
-    . '<h1 style="margin:0 0 16px 0;color:#0f172a;font-size:21px;line-height:1.3;font-family:Arial,Helvetica,sans-serif;">' . htmlspecialchars($mail_title, ENT_QUOTES, 'UTF-8') . '</h1>'
-    . '<div style="color:#475569;font-size:15px;">' . $mail_message . '</div>'
+    . '<tr><td style="padding:28px 28px 20px 28px;line-height:1.6;font-family:Arial,Helvetica,sans-serif;">'
+    . '<h1 style="margin:0 0 16px 0;color:#0f172a;font-size:20px;font-weight:800;line-height:1.3;font-family:Arial,Helvetica,sans-serif;">' . htmlspecialchars($mail_title, ENT_QUOTES, 'UTF-8') . '</h1>'
+    . '<div style="color:#475569;font-size:14.5px;">' . $mail_message . '</div>'
     . $details_html
-    . ($base_url !== '' ? '<div style="text-align:center;margin:28px 0 8px 0;"><a href="' . $base_url . '/web/Dashboard.php" style="display:inline-block;padding:13px 30px;background-color:' . $primary_color . ';color:#ffffff !important;text-decoration:none;border-radius:999px;font-weight:700;font-size:14.5px;font-family:Arial,Helvetica,sans-serif;">Open Dashboard</a></div>' : '')
+    . ($base_url !== '' ? '<div style="text-align:center;margin:24px 0 4px 0;"><a href="' . $base_url . '/web/Dashboard.php" style="display:inline-block;padding:12px 28px;background-color:' . $primary_color . ';color:#ffffff !important;text-decoration:none;border-radius:999px;font-weight:700;font-size:14px;font-family:Arial,Helvetica,sans-serif;">Open Dashboard</a></div>' : '')
     . '</td></tr>'
     . $services_html
     . $app_section_html
