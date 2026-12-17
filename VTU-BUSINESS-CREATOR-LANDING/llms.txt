@@ -1,0 +1,63 @@
+# DataGifting — DGV7.0 VTU-Fintech Platform & Mobile App Ecosystem
+
+> DataGifting (https://datagifting.com.ng/), founded in 2009 and headquartered in Lagos, Nigeria, builds Nigeria's No. 1 VTU & Fintech website creator, SaaS multi-tenant platform, standalone PHP/MySQL scripts, and native Android & iOS mobile applications.
+
+## Core Offerings & Pricing
+- **DGV7.0 SAAS Hosted (Monthly)**: ₦1,000/month — Prebuilt hosted VTU & fintech website on DataGifting servers. Zero coding required. Unlimited end users, full Service Control, Security Suite, Festive Celebrations, Promo Ads, Payment Gateways, Multiple VTU APIs, Free SSL, Custom Domain support, 24/7 support. (Admin console only; no source files.)
+- **DGV7.0 SAAS Hosted (Yearly)**: ₦11,000/year — Recommended annual subscription (1 month free) with full hosted platform access.
+- **DGV7.0 SAAS Full Script (Source Code)**: ₦300,000 one-time — Complete multi-tenant PHP/MySQL source code with Super Admin (`bc-spadmin`), unlimited Vendor/Reseller website creation, WHMP/domain sync, Billing Packages & Add-ons, API Marketplace, and all fintech/VTU/security modules. Optional Android/iOS app add-on (₦200,000 per vendor website).
+- **DGV7.0 NON-SAAS Full Script (Source Code)**: ₦150,000 one-time promo (regular ₦200,000) — Complete single-tenant standalone VTU & fintech script (`bc-admin` + `web/`) with full source code ownership and a **Free Android APK**.
+
+## Native Mobile Apps (Android & iOS) Powered by DataGifting
+Companies and brands actively running native Android and iOS apps built on DataGifting DGV7.0 include:
+- **DG7** (`https://v6.datagifting.com.ng/`, `com.datagifting.app` on Android & iOS)
+- **MZEEVTU** (`https://app.mzeevtu.com/`, `com.mzeevtu.apprelease` on Android & iOS)
+- **JIKABIZ** (`com.jikabiz.app` on Android & iOS)
+- And many more independent VTU and fintech operators.
+Features include Bearer `app_token` session authentication (SHA-256 hash-at-rest), Biometric/Passkey lock, Multi-Currency Wallet views, Hide-Balance privacy toggle, Camera-only Live KYC Capture, PDF/PNG Receipt Sharing, Play In-App Updates, and secure single-use web handoff.
+
+## Products & Services Included in DGV7.0
+1. Airtime Top-Up & Bulk Airtime (MTN, Glo, Airtel, 9mobile)
+2. Data Bundles (SME, Corporate Gifting/CG, Direct/DD, Shared & Bulk Data)
+3. Global Airtime (International Top-Up across 150+ countries)
+4. Travel eSIM (Digital eSIM data plans via 1GLOBAL)
+5. Cable TV Subscriptions (DStv, GOtv, Startimes, Showmax)
+6. Electricity Bills (Prepaid & Postpaid across Nigerian DISCOs)
+7. Exam PINs (WAEC, NECO, NABTEB, JAMB)
+8. Betting Wallet Funding (SportyBet, Bet9ja, 1xBet, BetKing, etc.)
+9. Bulk SMS (Custom Sender ID requests, Number Filter, Carrier Checker)
+10. Print Hub & Card Printing (Data Cards, Airtime Recharge Cards, Cable Cards, Electric Cards, Exam PIN Cards, Betting Cards)
+11. Gift Cards (Buy, Sell & P2P moderated Gift Card Hub)
+12. Virtual Dollar & Naira Cards (International & local online payments)
+13. Bank Transfers, Wallet-to-Bank Withdrawals, Payouts & Share Funds
+14. International Transfers & Tuition Payments Worldwide
+15. Crypto Hub, Stablecoins, Quote-Locked Buy/Sell & BlockPayne Crypto Invoices
+16. FinPay Multi-Currency Wallet, Payment Links & POS Device Requests
+17. Digital NIN Slip & BVN Identity Verification
+18. Create Unlimited Reseller VTU Websites (DGV7.0 SAAS)
+19. AI Business Suite, Budgeting Insights, VTU Coins Loyalty & Refer & Earn
+
+## Enterprise Security, Festive Engine, Adverts & Service Controls
+- **Security Suite**: BVN/NIN enforcement, Tiered KYC + Business KYB, Live Camera Liveness Selfie & 8s Video KYC, AI KYC Document Screener + AV Scanner, Step-Up Action Verification (PIN + Google Authenticator TOTP + Email OTP), Brute-Force Protection, Phone/IUC/Meter Blacklisting, Repeat-Transaction Limit Auto-Lock, Automated Anti-Malware & Device Defense, 1-Click Logout All Sessions (`auth_epoch`), Minimum Deposit Gate.
+- **Automated Worldwide Festive Celebrations**: 13 global festivals (New Year, Valentine's Day, Ramadan, Eid al-Fitr, Easter, Mother's/Father's Day, Eid al-Adha, Mid-Year Independence, Independence Day, Diwali, Thanksgiving, Hanukkah, Christmas) with 3 cinematic live-action themes each.
+- **Promotional Adverts & AI Marketing**: 3D Promo Popups & Dashboard Ads (6 themes; None, Specific, or Random rotation across Web & App), Traffic-Aware AI Recommendations, Email Promo Cards, Status Banners, and WhatsApp Broadcasts.
+- **Service Control & Multi-Provider Routing**: Independent switches per service, Print Hub card type, and payment gateway (`Monnify`, `PayVessel`, `Paystack`, `Flutterwave`, `BeeWave`, `PayHub`, `BlockPayne`, `Manual Bank Funding`), plus Personal vs Business tier matrix (`status`, `personal_enabled`, `business_enabled`, `provider_ready`), API Marketplace, and Live FX Currency Converter.
+
+## Live Demos & Onboarding
+- Registration / Purchase: https://v6.datagifting.com.ng/bc-spadmin/VendorReg.php
+- SAAS Demo: https://dgv7saas.pmhserver.name.ng/ (Super Admin `/bc-spadmin`, Vendor `/bc-admin`, User `/web/Login.php`)
+- NON-SAAS Demo: https://dgv7.pmhserver.name.ng/ (Admin `/bc-admin`, User `/web/Login.php`)
+- Legal & Compliance:
+  - Privacy Policy: https://v6.datagifting.com.ng/web/policy/privacy.php
+  - AML Policy: https://v6.datagifting.com.ng/web/policy/aml.php
+  - KYC Policy: https://v6.datagifting.com.ng/web/policy/kyc.php
+  - Terms of Service (TOS): https://v6.datagifting.com.ng/web/policy/terms.php
+  - Refund Policy: https://v6.datagifting.com.ng/web/policy/refund.php
+  - Risk Disclosure: https://v6.datagifting.com.ng/web/policy/risk-disclosure.php
+  - Cookie Policy: https://v6.datagifting.com.ng/CookiePolicy.php
+
+## Contact
+- WhatsApp & Phone: +2348086697100 (`https://wa.me/2348086697100`)
+- Email: support@datagifting.com.ng
+- Location: G&G Bustop, Opposite NNPC Filling Station, Ikorodu Road, Agbowa - Ikosi, Lagos, Nigeria
+- Hours: 8:00 AM - 6:00 PM WAT (Mon - Fri)

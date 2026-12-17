@@ -8,35 +8,14 @@ Disallow: /bc-spadmin/
 Disallow: /admin/
 Disallow: /api/
 Disallow: /cgi-bin/
+Disallow: /scripts/
 
-# Block search results and session/cart pages
-Disallow: /?s=
-Disallow: /cart
-Disallow: /checkout
-Disallow: /my-account
-
-# Allow important crawlable assets
+# Allow important crawlable assets and AI visibility files
 Allow: /images/
 Allow: /css/
 Allow: /js/
+Allow: /llms.txt
+Allow: /policy.html
 
 # Sitemap declaration
 Sitemap: https://datagifting.com.ng/sitemap.xml
-
-# =====================================================
-# NOTES
-# =====================================================
-# v6.datagifting.com.ng is the live app — it should
-# have its own robots.txt blocking admin routes:
-#
-#   User-agent: *
-#   Disallow: /bc-admin/
-#   Disallow: /bc-spadmin/
-#   Disallow: /web/Login.php
-#   Disallow: /web/Register.php
-#   Disallow: /api/
-#   Allow: /blog.php
-#
-# shop.datagifting.com.ng (WordPress) should rely on
-# the Yoast/Rank Math robots.txt auto-generation.
-# =====================================================
