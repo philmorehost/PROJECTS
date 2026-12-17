@@ -393,16 +393,39 @@ function bc_promo_get_active_data_promos($connection_server, int $vendor_id, ?in
     return $active;
 }
 
+function bc_promo_normalize_network(string $network): string
+{
+    $net = strtolower(trim($network));
+    if (substr($net, -5) === '-data') {
+        $net = substr($net, 0, -5);
+    }
+    if ($net === 'etisalat') {
+        $net = '9mobile';
+    }
+    return $net;
+}
+
+function bc_promo_normalize_plan_code(string $plan_code, bool $fold_separators = false): string
+{
+    $code = strtolower(trim((string)preg_replace('/\s+/', ' ', $plan_code)));
+    if ($fold_separators) {
+        $code = str_replace([' ', '-', '_'], '', $code);
+    }
+    return $code;
+}
+
 function bc_promo_resolve_data_plan_price($connection_server, int $vendor_id, string $data_type, string $network, string $plan_code, float $base_price, int $account_level = 1, int $api_id = 0, ?int $now_ts = null): array
 {
     $fallback = [
-        'is_promo'        => false,
-        'effective_price' => $base_price,
-        'original_price'  => $base_price,
-        'promo_price'     => null,
-        'ad_id'           => 0,
-        'ad_title'        => '',
-        'expires_at'      => null,
+        'is_promo'         => false,
+        'effective_price'  => $base_price,
+        'original_price'   => $base_price,
+        'promo_price'      => null,
+        'savings'          => 0.0,
+        'discount_percent' => 0,
+        'ad_id'            => 0,
+        'ad_title'         => '',
+        'expires_at'       => null,
     ];
 
     if (!($connection_server instanceof mysqli) || $vendor_id <= 0 || $base_price <= 0) {
@@ -410,25 +433,23 @@ function bc_promo_resolve_data_plan_price($connection_server, int $vendor_id, st
     }
 
     $dtype = strtolower(trim($data_type));
-    $net = strtolower(trim($network));
-    if (substr($net, -5) === '-data') {
-        $net = substr($net, 0, -5);
-    }
-    if ($net === 'etisalat') $net = '9mobile';
-    $code = strtolower(trim($plan_code));
+    $net = bc_promo_normalize_network($network);
+    $code = bc_promo_normalize_plan_code($plan_code, false);
+    $code_folded = bc_promo_normalize_plan_code($plan_code, true);
     if ($dtype === '' || $net === '' || $code === '') {
         return $fallback;
     }
 
     $promos = bc_promo_get_active_data_promos($connection_server, $vendor_id, $now_ts);
-    $best = null;
+    $exact_api_matches = [];
+    $fallback_api_matches = [];
     foreach ($promos as $ad) {
         if (strtolower(trim((string)($ad['promo_data_type'] ?? ''))) !== $dtype) continue;
-        if (strtolower(trim((string)($ad['promo_network'] ?? ''))) !== $net) continue;
-        if (strtolower(trim((string)($ad['promo_plan_code'] ?? ''))) !== $code) continue;
+        if (bc_promo_normalize_network((string)($ad['promo_network'] ?? '')) !== $net) continue;
 
-        $ad_api_id = (int)($ad['promo_api_id'] ?? 0);
-        if ($api_id > 0 && $ad_api_id > 0 && $ad_api_id !== $api_id) continue;
+        $ad_code = bc_promo_normalize_plan_code((string)($ad['promo_plan_code'] ?? ''), false);
+        $ad_code_folded = bc_promo_normalize_plan_code((string)($ad['promo_plan_code'] ?? ''), true);
+        if ($ad_code !== $code && ($code_folded === '' || $ad_code_folded !== $code_folded)) continue;
 
         $levels = strtolower(trim((string)($ad['promo_target_levels'] ?? 'all')));
         if ($levels === 'smart' && $account_level === 3) continue;
@@ -437,15 +458,32 @@ function bc_promo_resolve_data_plan_price($connection_server, int $vendor_id, st
         $p_price = (float)$ad['promo_price'];
         if ($p_price <= 0) continue;
 
+        $ad_api_id = (int)($ad['promo_api_id'] ?? 0);
+        if ($api_id <= 0 || $ad_api_id <= 0 || $ad_api_id === $api_id) {
+            $exact_api_matches[] = $ad;
+        } else {
+            // Keep cross-API matches as a fallback in case the vendor switched their active gateway API
+            $fallback_api_matches[] = $ad;
+        }
+    }
+
+    $pool = !empty($exact_api_matches) ? $exact_api_matches : $fallback_api_matches;
+    $best = null;
+    foreach ($pool as $ad) {
+        $p_price = (float)$ad['promo_price'];
+        $savings = ($base_price > $p_price) ? round($base_price - $p_price, 2) : 0.0;
+        $disc_pct = ($base_price > 0 && $p_price < $base_price) ? (int)round((($base_price - $p_price) / $base_price) * 100) : 0;
         if ($best === null || $p_price < (float)$best['promo_price']) {
             $best = [
-                'is_promo'        => true,
-                'effective_price' => $p_price,
-                'original_price'  => $base_price,
-                'promo_price'     => $p_price,
-                'ad_id'           => (int)$ad['id'],
-                'ad_title'        => (string)$ad['title'],
-                'expires_at'      => !empty($ad['promo_expires_at']) ? (string)$ad['promo_expires_at'] : null,
+                'is_promo'         => true,
+                'effective_price'  => $p_price,
+                'original_price'   => $base_price,
+                'promo_price'      => $p_price,
+                'savings'          => $savings,
+                'discount_percent' => $disc_pct,
+                'ad_id'            => (int)$ad['id'],
+                'ad_title'         => (string)$ad['title'],
+                'expires_at'       => !empty($ad['promo_expires_at']) ? (string)$ad['promo_expires_at'] : null,
             ];
         }
     }

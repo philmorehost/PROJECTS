@@ -3,11 +3,23 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
 bc_secure_session_start();
 include("../func/bc-connect.php");
+require_once __DIR__ . '/../func/bc-vendor-registration-commerce.php';
+require_once __DIR__ . '/../func/bc-vendor-registration.php';
+header('Cache-Control: no-store, private');
 
 $reference = isset($_GET['reference']) ? $_GET['reference'] : '';
 
-if (empty($reference)) {
-    die("No reference provided.");
+if (!is_string($reference) || !preg_match('/\A[A-Za-z0-9_-]{8,120}\z/D', $reference)) {
+    http_response_code(400);
+    die("Invalid or missing reference.");
+}
+
+try {
+    bc_vreg_limit('payment_verify_ip', (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown'), 30, 900);
+    bc_vreg_limit('payment_verify_ref', $reference, 10, 900);
+} catch (Throwable $e) {
+    http_response_code(429);
+    die("Too many verification attempts. Please wait and try again.");
 }
 
 // Get Paystack secret key
@@ -33,39 +45,29 @@ curl_setopt_array($curl, array(
 ));
 
 $response = curl_exec($curl);
+$verify_http = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
 $err = curl_error($curl);
 curl_close($curl);
 
 if ($err) {
-    // cURL error
-    // You can log this error for debugging
     header("Location: /bc-spadmin/VendorReg.php?status=error&message=" . urlencode("Payment verification failed. Please contact support."));
     exit();
 }
 
-$result = json_decode($response);
+$result = json_decode((string)$response, true);
 
-if ($result->status && $result->data->status == 'success') {
-    // Payment was successful
-    $db_reference = mysqli_real_escape_string($connection_server, $result->data->reference);
-    
-    // Update the pending vendor's status
-    $sql = "UPDATE sas_pending_vendors SET status = 'payment_successful' WHERE payment_reference = '$db_reference'";
-    
-    if (mysqli_query($connection_server, $sql)) {
-        // Redirect to a success page with a thank you message
-        $_SESSION['product_purchase_response'] = "Payment successful! Your registration is now pending admin approval.";
+if (($result['status'] ?? false) === true && is_array($result['data'] ?? null) && ($result['data']['status'] ?? '') === 'success') {
+    if ($verify_http === 200 && bc_vreg_online_receipt($result['data'], $reference)) {
+        $_SESSION['product_purchase_response'] = "Payment verified against your registration invoice! Your registration is now pending admin approval.";
         header("Location: /bc-spadmin/VendorReg.php?status=success");
         exit();
     } else {
-        // Database update error
-        // You can log this error for debugging
-        header("Location: /bc-spadmin/VendorReg.php?status=error&message=" . urlencode("Could not update your registration status. Please contact support."));
+        header("Location: /bc-spadmin/VendorReg.php?status=error&message=" . urlencode("Payment did not match a trusted registration invoice. Contact support."));
         exit();
     }
 } else {
-    // Payment was not successful
-    header("Location: /bc-spadmin/VendorReg.php?status=failed&message=" . urlencode($result->data->gateway_response));
+    $gw_msg = (string)($result['data']['gateway_response'] ?? ($result['message'] ?? 'Payment was not successful'));
+    header("Location: /bc-spadmin/VendorReg.php?status=failed&message=" . urlencode($gw_msg));
     exit();
 }
 ?>

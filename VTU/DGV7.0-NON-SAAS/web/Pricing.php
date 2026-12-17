@@ -258,11 +258,13 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                         $p3_base = (float)$d3["val_2"];
                         $p1_res = ($dtype_slug !== '' && function_exists('bc_promo_resolve_data_plan_price')) ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, $dtype_slug, (string)$pname, (string)$d1["val_1"], $p1_base, 1, (int)$d1["api_id"]) : ['is_promo' => false, 'effective_price' => $p1_base];
                         $p3_res = ($dtype_slug !== '' && function_exists('bc_promo_resolve_data_plan_price')) ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, $dtype_slug, (string)$pname, (string)$d1["val_1"], $p3_base, 3, (int)$d1["api_id"]) : ['is_promo' => false, 'effective_price' => $p3_base];
+                        $p1_sav = max(0.0, $p1_base - (float)$p1_res['effective_price']);
+                        $p3_sav = max(0.0, $p3_base - (float)$p3_res['effective_price']);
                         $p1_cell = !empty($p1_res['is_promo'])
-                            ? ('₦'.number_format((float)$p1_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p1_base, 2).'</del>')
+                            ? ('₦'.number_format((float)$p1_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p1_base, 2).'</del>'.($p1_sav > 0 ? '<div class="small text-success fw-normal">Save ₦'.number_format($p1_sav, 2).' (-'.(int)($p1_res['discount_percent'] ?? 0).'%)</div>' : ''))
                             : ('₦'.number_format($p1_base, 2));
                         $p3_cell = !empty($p3_res['is_promo'])
-                            ? ('₦'.number_format((float)$p3_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p3_base, 2).'</del>')
+                            ? ('₦'.number_format((float)$p3_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p3_base, 2).'</del>'.($p3_sav > 0 ? '<div class="small text-success fw-normal">Save ₦'.number_format($p3_sav, 2).' (-'.(int)($p3_res['discount_percent'] ?? 0).'%)</div>' : ''))
                             : ('₦'.number_format($p3_base, 2));
                         $product_tr_list .= '<tr>
                                 <td class="fw-bold"><i class="bi bi-wifi text-success me-2"></i>Internet Data</td>
@@ -305,11 +307,13 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                     $validity = !empty($row["val_3"]) ? $row["val_3"] . ' Days' : 'Direct Data';
                     $p1_res = function_exists('bc_promo_resolve_data_plan_price') ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, 'dd-data', (string)$pname, (string)$row["val_1"], $p1_base, 1, (int)$api_id) : ['is_promo' => false, 'effective_price' => $p1_base];
                     $p3_res = function_exists('bc_promo_resolve_data_plan_price') ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, 'dd-data', (string)$pname, (string)$row["val_1"], $p3_base, 3, (int)$api_id) : ['is_promo' => false, 'effective_price' => $p3_base];
+                    $p1_sav = max(0.0, $p1_base - (float)$p1_res['effective_price']);
+                    $p3_sav = max(0.0, $p3_base - (float)$p3_res['effective_price']);
                     $p1_cell = !empty($p1_res['is_promo'])
-                        ? ('₦'.number_format((float)$p1_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p1_base, 2).'</del>')
+                        ? ('₦'.number_format((float)$p1_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p1_base, 2).'</del>'.($p1_sav > 0 ? '<div class="small text-success fw-normal">Save ₦'.number_format($p1_sav, 2).' (-'.(int)($p1_res['discount_percent'] ?? 0).'%)</div>' : ''))
                         : ('₦'.number_format($p1_base, 2));
                     $p3_cell = !empty($p3_res['is_promo'])
-                        ? ('₦'.number_format((float)$p3_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p3_base, 2).'</del>')
+                        ? ('₦'.number_format((float)$p3_res['effective_price'], 2).' <span class="badge bg-success ms-1">PROMO</span> <del class="text-muted small fw-normal">₦'.number_format($p3_base, 2).'</del>'.($p3_sav > 0 ? '<div class="small text-success fw-normal">Save ₦'.number_format($p3_sav, 2).' (-'.(int)($p3_res['discount_percent'] ?? 0).'%)</div>' : ''))
                         : ('₦'.number_format($p3_base, 2));
                     $product_tr_list .= '<tr>
                             <td class="fw-bold"><i class="bi bi-lightning-charge text-info me-2"></i>Direct Data</td>

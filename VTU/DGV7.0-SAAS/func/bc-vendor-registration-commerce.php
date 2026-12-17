@@ -33,21 +33,83 @@ function bc_vreg_invoice($row){
  foreach($q['flags'] as $name=>$flag)if((int)($row[$name]??0)!==$flag)throw new RuntimeException('Invoice options changed.');
  return $q;
 }
+function bc_vreg_ensure_commerce_schema(){
+ global $connection_server;
+ static $done_conns=[];
+ if(!($connection_server instanceof mysqli))return;
+ $cid=spl_object_id($connection_server);
+ if(!empty($done_conns[$cid]))return;
+ $done_conns[$cid]=true;
+ @mysqli_query($connection_server,"CREATE TABLE IF NOT EXISTS sas_vendor_signup_receipts(reference VARCHAR(150) PRIMARY KEY,pending_id INT NOT NULL UNIQUE) ENGINE=InnoDB");
+ $pv_tbl=@mysqli_query($connection_server,"SHOW TABLES LIKE 'sas_pending_vendors'");
+ if($pv_tbl&&mysqli_num_rows($pv_tbl)>0){
+  $pv_cols=[];
+  $q=@mysqli_query($connection_server,"SHOW COLUMNS FROM sas_pending_vendors");
+  if($q){while($c=mysqli_fetch_assoc($q))$pv_cols[strtolower((string)$c['Field'])]=true;}
+  $pv_ddl=[
+   'payment_status'=>"ALTER TABLE sas_pending_vendors ADD COLUMN payment_status VARCHAR(50) NOT NULL DEFAULT 'pending'",
+   'paystack_reference'=>"ALTER TABLE sas_pending_vendors ADD COLUMN paystack_reference VARCHAR(255) NULL",
+   'price_snapshot'=>"ALTER TABLE sas_pending_vendors ADD COLUMN price_snapshot TEXT NULL",
+   'payment_evidence'=>"ALTER TABLE sas_pending_vendors ADD COLUMN payment_evidence TEXT NULL",
+   'email_verified_at'=>"ALTER TABLE sas_pending_vendors ADD COLUMN email_verified_at DATETIME NULL",
+   'business_name'=>"ALTER TABLE sas_pending_vendors ADD COLUMN business_name VARCHAR(190) DEFAULT NULL",
+   'business_registration_no'=>"ALTER TABLE sas_pending_vendors ADD COLUMN business_registration_no VARCHAR(100) DEFAULT NULL",
+   'compliance_review'=>"ALTER TABLE sas_pending_vendors ADD COLUMN compliance_review TEXT NULL",
+   'selected_addons'=>"ALTER TABLE sas_pending_vendors ADD COLUMN selected_addons TEXT NULL",
+   'domain_registration_fee'=>"ALTER TABLE sas_pending_vendors ADD COLUMN domain_registration_fee DECIMAL(10,2) DEFAULT 0",
+   'total_amount'=>"ALTER TABLE sas_pending_vendors ADD COLUMN total_amount DECIMAL(10,2) DEFAULT 0",
+  ];
+  foreach($pv_ddl as $col=>$sql){if(empty($pv_cols[$col]))@mysqli_query($connection_server,$sql);}
+ }
+ $v_tbl=@mysqli_query($connection_server,"SHOW TABLES LIKE 'sas_vendors'");
+ if($v_tbl&&mysqli_num_rows($v_tbl)>0){
+  $v_cols=[];
+  $q=@mysqli_query($connection_server,"SHOW COLUMNS FROM sas_vendors");
+  if($q){while($c=mysqli_fetch_assoc($q))$v_cols[strtolower((string)$c['Field'])]=true;}
+  $v_ddl=[
+   'email_verified_at'=>"ALTER TABLE sas_vendors ADD COLUMN email_verified_at DATETIME NULL",
+   'onboarding_compliance_review'=>"ALTER TABLE sas_vendors ADD COLUMN onboarding_compliance_review TEXT NULL",
+   'kyc_status'=>"ALTER TABLE sas_vendors ADD COLUMN kyc_status INT DEFAULT 0",
+   'access_hash'=>"ALTER TABLE sas_vendors ADD COLUMN access_hash VARCHAR(100) UNIQUE DEFAULT NULL",
+   'app_base_url'=>"ALTER TABLE sas_vendors ADD COLUMN app_base_url VARCHAR(255) DEFAULT NULL",
+   'apk_ordered'=>"ALTER TABLE sas_vendors ADD COLUMN apk_ordered TINYINT(1) DEFAULT 0",
+   'ios_ordered'=>"ALTER TABLE sas_vendors ADD COLUMN ios_ordered TINYINT(1) DEFAULT 0",
+   'playstore_ordered'=>"ALTER TABLE sas_vendors ADD COLUMN playstore_ordered TINYINT(1) DEFAULT 0",
+   'sms_bridge_ordered'=>"ALTER TABLE sas_vendors ADD COLUMN sms_bridge_ordered TINYINT(1) DEFAULT 0",
+   'selected_addons'=>"ALTER TABLE sas_vendors ADD COLUMN selected_addons TEXT DEFAULT NULL",
+  ];
+  foreach($v_ddl as $col=>$sql){if(empty($v_cols[$col]))@mysqli_query($connection_server,$sql);}
+ }
+}
 function bc_vreg_receipt_matches($row){
  try{$quote=bc_vreg_invoice($row);$p=json_decode($row['payment_evidence']??'',true);
- return ($row['payment_status']??'')==='paid'&&is_array($p)&&($p['amount']??null)===$quote['total']&&($p['currency']??'')==='NGN'&&($p['method']??'')===$row['payment_method']&&hash_equals(hash('sha256',$row['price_snapshot']),(string)($p['invoice_hash']??''))&&!empty($p['reference'])&&!empty($p['verified_at']);
+ return strtolower(trim((string)($row['payment_status']??'')))==='paid'&&is_array($p)&&($p['amount']??null)===$quote['total']&&($p['currency']??'')==='NGN'&&($p['method']??'')===$row['payment_method']&&hash_equals(hash('sha256',$row['price_snapshot']),(string)($p['invoice_hash']??''))&&!empty($p['reference'])&&!empty($p['verified_at']);
  }catch(Throwable $e){return false;}
 }
 function bc_vreg_online_receipt($data,$requested_reference){
  global $connection_server;
  if(!is_array($data)||($data['status']??'')!=='success'||!is_string($data['reference']??null)||!hash_equals($requested_reference,$data['reference']))return false;
+ bc_vreg_ensure_commerce_schema();
  $connection_server->begin_transaction();try{
   $row=bc_q_row('SELECT * FROM sas_pending_vendors WHERE paystack_reference=? FOR UPDATE',[$requested_reference]);
-  if(!$row||$row['payment_method']!=='paystack'||!in_array($row['payment_status'],['pending','paid'],true))throw new RuntimeException('Unknown registration payment.');$q=bc_vreg_invoice($row);
-  if(($data['currency']??'')!=='NGN'||!is_int($data['amount']??null)||$data['amount']!==$q['total']||strtolower((string)($data['customer']['email']??''))!==strtolower($row['email'])||(string)($data['metadata']['pending_vendor_id']??'')!==(string)$row['id']||($data['metadata']['type']??'')!=='vendor_subscription')throw new RuntimeException('Payment mismatch.');
-  if($row['payment_status']==='paid'){if(!bc_vreg_receipt_matches($row))throw new RuntimeException('Untrusted payment state.');$connection_server->commit();return true;}
+  $cur_pay_status=strtolower(trim((string)($row['payment_status']??'')));
+  if(!$row||$row['payment_method']!=='paystack'||!in_array($cur_pay_status,['pending','unpaid','','paid'],true))throw new RuntimeException('Unknown registration payment.');
+  $q=bc_vreg_invoice($row);
+  if(($data['currency']??'')!=='NGN'||!is_int($data['amount']??null)||$data['amount']!==$q['total']||strtolower(trim((string)($data['customer']['email']??'')))!==strtolower(trim((string)$row['email']))||(string)($data['metadata']['pending_vendor_id']??'')!==(string)$row['id']||($data['metadata']['type']??'')!=='vendor_subscription')throw new RuntimeException('Payment mismatch.');
+  if($cur_pay_status==='paid'){
+   if(bc_vreg_receipt_matches($row)){$connection_server->commit();return true;}
+   if(!empty($row['payment_evidence']))throw new RuntimeException('Untrusted payment state.');
+  }
   $p=['method'=>'paystack','amount'=>$q['total'],'currency'=>'NGN','invoice_hash'=>hash('sha256',$row['price_snapshot']),'reference'=>$requested_reference,'verified_at'=>gmdate('c')];
-  if(bc_q('INSERT INTO sas_vendor_signup_receipts(reference,pending_id) VALUES(?,?)',[$requested_reference,(int)$row['id']])!==true||bc_q("UPDATE sas_pending_vendors SET payment_status='paid',payment_evidence=? WHERE id=?",[json_encode($p,JSON_THROW_ON_ERROR),(int)$row['id']])!==true)throw new RuntimeException('Payment record unavailable.');
+  $existing_for_pending=bc_q_row('SELECT reference FROM sas_vendor_signup_receipts WHERE pending_id=? LIMIT 1',[(int)$row['id']]);
+  if($existing_for_pending){
+   $conflict=bc_q_row('SELECT pending_id FROM sas_vendor_signup_receipts WHERE reference=? AND pending_id<>? LIMIT 1',[$requested_reference,(int)$row['id']]);
+   if($conflict)throw new RuntimeException('Receipt reference already claimed.');
+   if(bc_q('UPDATE sas_vendor_signup_receipts SET reference=? WHERE pending_id=?',[$requested_reference,(int)$row['id']])!==true)throw new RuntimeException('Payment record unavailable.');
+  }else{
+   if(bc_q('INSERT INTO sas_vendor_signup_receipts(reference,pending_id) VALUES(?,?)',[$requested_reference,(int)$row['id']])!==true)throw new RuntimeException('Payment record unavailable.');
+  }
+  if(bc_q("UPDATE sas_pending_vendors SET payment_status='paid',payment_evidence=? WHERE id=?",[json_encode($p,JSON_THROW_ON_ERROR),(int)$row['id']])!==true)throw new RuntimeException('Payment record unavailable.');
   $connection_server->commit();return true;
  }catch(Throwable $e){$connection_server->rollback();return false;}
 }
@@ -55,12 +117,28 @@ function bc_vreg_manual_receipt($id,$actor,$input){
  global $connection_server;
  $verified=$GLOBALS['bc_vreg_verified_payment_actor']??[];unset($GLOBALS['bc_vreg_verified_payment_actor']);
  if((int)($verified['actor']??0)!==(int)($actor['id']??0)||(int)($verified['pending']??0)!==(int)$id)throw new RuntimeException('Verified platform-owner action required.');
- $policy=bc_vreg_policy();if(($policy['payment_mode']??'online')!=='both')throw new RuntimeException('Manual registration deposits are disabled.');
- bc_security_ensure_schema();$connection_server->begin_transaction();try{
-  $row=bc_q_row('SELECT * FROM sas_pending_vendors WHERE id=? FOR UPDATE',[(int)$id]);if(!$row||(int)($row['status']??-1)!==0||$row['payment_method']!=='bank_deposit'||$row['payment_status']!=='pending')throw new RuntimeException('Invalid manual payment action.');$q=bc_vreg_invoice($row);
-  $reference=$input['deposit_reference']??'';if(!is_string($reference)||!preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{7,99}\z/D',$reference)||bc_vreg_minor($input['deposit_amount']??'')!==$q['total']||($input['deposit_confirmed']??'')!=='1')throw new RuntimeException('Confirm the exact NGN amount and bank statement reference, not just an uploaded receipt.');
+ $policy=bc_vreg_policy();if(($policy['payment_mode']??'online')!=='both')throw new RuntimeException('Manual registration deposits are disabled. Enable "Online and manual bank deposit" in Vendor Registration Security first.');
+ bc_security_ensure_schema();
+ bc_vreg_ensure_commerce_schema();
+ $connection_server->begin_transaction();try{
+  $row=bc_q_row('SELECT * FROM sas_pending_vendors WHERE id=? FOR UPDATE',[(int)$id]);
+  $cur_pay_status=strtolower(trim((string)($row['payment_status']??'')));
+  if(!$row||(int)($row['status']??-1)!==0||$row['payment_method']!=='bank_deposit'||$cur_pay_status==='paid')throw new RuntimeException('Invalid manual payment action.');
+  $q=bc_vreg_invoice($row);
+  $reference=trim((string)($input['deposit_reference']??''));
+  $raw_amount=trim((string)($input['deposit_amount']??''));
+  if(!preg_match('/\A[A-Za-z0-9][A-Za-z0-9 ._:\/-]{5,99}\z/D',$reference)||bc_vreg_minor($raw_amount)!==$q['total']||($input['deposit_confirmed']??'')!=='1')throw new RuntimeException('Confirm the exact NGN amount ('.bc_vreg_decimal($q['total']).') and bank statement reference (min 6 characters), and tick the verification checkbox.');
   $p=['method'=>'bank_deposit','amount'=>$q['total'],'currency'=>'NGN','invoice_hash'=>hash('sha256',$row['price_snapshot']),'reference'=>$reference,'reviewer'=>(int)$actor['id'],'verified_at'=>gmdate('c')];
-  if(bc_q('INSERT INTO sas_vendor_signup_receipts(reference,pending_id) VALUES(?,?)',['bank:'.strtolower($reference),(int)$id])!==true||!bc_sec_audit(0,'spadmin',(string)$actor['id'],'vendor_manual_payment','pending#'.(int)$id,'NGN '.bc_vreg_decimal($q['total']).'; reference='.$reference)||bc_q("UPDATE sas_pending_vendors SET payment_status='paid',payment_evidence=? WHERE id=?",[json_encode($p,JSON_THROW_ON_ERROR),(int)$id])!==true)throw new RuntimeException('Payment record unavailable.');
+  $ref_key='bank:'.strtolower($reference);
+  $existing_for_pending=bc_q_row('SELECT reference FROM sas_vendor_signup_receipts WHERE pending_id=? LIMIT 1',[(int)$id]);
+  if($existing_for_pending){
+   $conflict=bc_q_row('SELECT pending_id FROM sas_vendor_signup_receipts WHERE reference=? AND pending_id<>? LIMIT 1',[$ref_key,(int)$id]);
+   if($conflict)throw new RuntimeException('That bank statement reference has already been used for another registration.');
+   if(bc_q('UPDATE sas_vendor_signup_receipts SET reference=? WHERE pending_id=?',[$ref_key,(int)$id])!==true)throw new RuntimeException('Payment record unavailable.');
+  }else{
+   if(bc_q('INSERT INTO sas_vendor_signup_receipts(reference,pending_id) VALUES(?,?)',[$ref_key,(int)$id])!==true)throw new RuntimeException('Payment record unavailable (duplicate bank statement reference or receipts table error).');
+  }
+  if(!bc_sec_audit(0,'spadmin',(string)$actor['id'],'vendor_manual_payment','pending#'.(int)$id,'NGN '.bc_vreg_decimal($q['total']).'; reference='.$reference)||bc_q("UPDATE sas_pending_vendors SET payment_status='paid',payment_evidence=? WHERE id=?",[json_encode($p,JSON_THROW_ON_ERROR),(int)$id])!==true)throw new RuntimeException('Payment record unavailable.');
   $connection_server->commit();
  }catch(Throwable $e){$connection_server->rollback();throw $e;}
 }

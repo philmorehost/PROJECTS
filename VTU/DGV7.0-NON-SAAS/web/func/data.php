@@ -58,7 +58,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
             if (!empty($isp) && !empty($phone_no) && is_numeric($phone_no) && !empty($type) && !empty($quantity)) {
 
                 $data_type_table_name_arrays = array("sme-data" => "sas_sme_data_status", "cg-data" => "sas_cg_data_status", "dd-data" => "sas_dd_data_status", "shared-data" => "sas_shared_data_status");
-                $get_item_status_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM " . $data_type_table_name_arrays[$type] . " WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='$isp'"));
+                $get_item_status_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM " . $data_type_table_name_arrays[$type] . " WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='$isp' ORDER BY status DESC LIMIT 1"));
                 $get_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $get_item_status_details["api_id"] . "' && api_type='" . $type . "'");
                 $get_api_enabled_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $get_item_status_details["api_id"] . "' && api_type='" . $type . "' && status='1'");
 
@@ -74,14 +74,17 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                 if ($api_detail["status"] == 1) {
                                     $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
                                     $data_type_table_name_arrays = array("sme-data" => "sas_sme_data_status", "cg-data" => "sas_cg_data_status", "dd-data" => "sas_dd_data_status", "shared-data" => "sas_shared_data_status");
+                                    $__promo_res = ['is_promo' => false];
+                                    $__promo_savings = 0.0;
                                     if ($account_level_table_name_arrays[$get_logged_user_details["account_level"]] == true) {
                                         $acc_level_table_name = $account_level_table_name_arrays[$get_logged_user_details["account_level"]];
                                         $data_type_table_name = $data_type_table_name_arrays[$type];
                                         $product_name = strtolower($isp);
-                                        $product_status_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM $data_type_table_name WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='" . $product_name . "' LIMIT 1"));
+                                        $product_status_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM $data_type_table_name WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='" . $product_name . "' ORDER BY status DESC LIMIT 1"));
                                         $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='" . $product_name . "' LIMIT 1"));
                                         $product_discount_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM $acc_level_table_name WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && api_id='" . $api_detail["id"] . "' && product_id='" . $product_table["id"] . "' && val_1='" . $quantity . "' LIMIT 1"));
                                         $amount = $product_discount_table["val_2"];
+                                        $discounted_amount = $amount;
                                         if (is_numeric($amount) && function_exists('bc_promo_resolve_data_plan_price')) {
                                             $__promo_res = bc_promo_resolve_data_plan_price(
                                                 $connection_server,
@@ -94,13 +97,16 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                 (int)$api_detail["id"]
                                             );
                                             if (!empty($__promo_res['is_promo']) && (float)$__promo_res['effective_price'] > 0) {
-                                                $amount = (string)$__promo_res['effective_price'];
+                                                $discounted_amount = (string)$__promo_res['effective_price'];
+                                                $__promo_savings = max(0.0, round((float)$amount - (float)$discounted_amount, 2));
+                                                $description .= " (Promo: ₦" . number_format((float)$discounted_amount, 2)
+                                                    . ($__promo_savings > 0 ? (", Was ₦" . number_format((float)$amount, 2) . ", Saved ₦" . number_format($__promo_savings, 2)) : "")
+                                                    . ")";
                                             }
                                         }
-                                        $discounted_amount = $amount;
                                     }
                                     if (!empty(trim($product_discount_table["val_1"])) && !empty(trim($product_discount_table["val_2"])) && is_numeric($product_discount_table["val_2"])) {
-                                        if ((userBalance(1) >= $amount) && !empty($amount) && is_numeric($amount)) {
+                                        if ((userBalance(1) >= (float)$discounted_amount) && !empty($discounted_amount) && is_numeric($discounted_amount)) {
                                             if (($product_table["status"] == 1) && ($product_status_table["status"] == 1)) {
                                                 if (productIDBlockChecker($phone_no) == "success") {
                                                     if (productIDPurchaseChecker($phone_no, "data", $purchase_method) == "success") {
@@ -138,6 +144,10 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                             if (function_exists('bc_gateway_refund_is_safe') && !bc_gateway_refund_is_safe($api_response, $api_response_text) && $api_response == "failed") { $api_response = "pending"; $api_response_text = ""; $api_response_description = "Transaction Pending | awaiting confirmation from the upstream gateway"; $api_response_status = 2; }
                                                             $api_response_text = strtolower((string)$api_response_text);
                                                             if (in_array($api_response, array("successful"))) {
+                                                                if (!empty($__promo_res['is_promo'])) {
+                                                                    $__promo_note = " | Promo: ₦" . number_format((float)$discounted_amount, 2) . ($__promo_savings > 0 ? (" (Was ₦" . number_format((float)$amount, 2) . ", Saved ₦" . number_format($__promo_savings, 2) . ")") : "");
+                                                                    $api_response_description = trim((string)$api_response_description) . $__promo_note;
+                                                                }
                                                                 updateProductPurchaseList($reference, $phone_no, $type);
                                                                 alterTransaction($reference, "status", $api_response_status);
                                                                 alterTransaction($reference, "api_id", $api_detail["id"]);
@@ -151,11 +161,15 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                                 $bonus_message = isset($_SESSION['bonus_message']) ? $_SESSION['bonus_message'] : null;
                                                                 unset($_SESSION['bonus_message']);
 
-                                                                $json_response_array = array("ref" => $reference, "status" => "success", "desc" => "Transaction Successful", "response_desc" => (function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$api_response_description) : $api_response_description), "bonus_message" => $bonus_message);
+                                                                $json_response_array = array("ref" => $reference, "status" => "success", "desc" => "Transaction Successful", "response_desc" => (function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$api_response_description) : $api_response_description), "bonus_message" => $bonus_message, "charged_amount" => (float)$discounted_amount, "original_amount" => (float)$amount, "is_promo" => !empty($__promo_res['is_promo']), "promo_savings" => $__promo_savings);
                                                                 $json_response_encode = json_encode($json_response_array, true);
                                                             }
 
                                                             if (in_array($api_response, array("pending"))) {
+                                                                if (!empty($__promo_res['is_promo'])) {
+                                                                    $__promo_note = " | Promo: ₦" . number_format((float)$discounted_amount, 2) . ($__promo_savings > 0 ? (" (Was ₦" . number_format((float)$amount, 2) . ", Saved ₦" . number_format($__promo_savings, 2) . ")") : "");
+                                                                    $api_response_description = trim((string)$api_response_description) . $__promo_note;
+                                                                }
                                                                 updateProductPurchaseList($reference, $phone_no, $type);
                                                                 alterTransaction($reference, "status", $api_response_status);
                                                                 alterTransaction($reference, "api_id", $api_detail["id"]);
@@ -163,7 +177,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                                 alterTransaction($reference, "api_reference", $api_response_reference);
                                                                 alterTransaction($reference, "description", $api_response_description);
                                                                 alterTransaction($reference, "api_website", $api_detail["api_base_url"]);
-                                                                $json_response_array = array("ref" => $reference, "status" => "pending", "desc" => "Transaction Pending", "response_desc" => (function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$api_response_description) : $api_response_description));
+                                                                $json_response_array = array("ref" => $reference, "status" => "pending", "desc" => "Transaction Pending", "response_desc" => (function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$api_response_description) : $api_response_description), "charged_amount" => (float)$discounted_amount, "original_amount" => (float)$amount, "is_promo" => !empty($__promo_res['is_promo']), "promo_savings" => $__promo_savings);
                                                                 $json_response_encode = json_encode($json_response_array, true);
                                                             }
 

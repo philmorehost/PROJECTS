@@ -260,6 +260,7 @@ if (isset($_POST['save_promo_display'])) {
         bc_promo_ads_set_config($connection_server, $vendor_id, 'random', 0);
         $_SESSION['product_purchase_response'] = 'Random rotation enabled across all active promo ads!';
     } elseif (ctype_digit($choice) && (int)$choice > 0) {
+        bc_promo_ads_toggle_active($connection_server, $vendor_id, (int)$choice, 1);
         bc_promo_ads_set_config($connection_server, $vendor_id, 'single', (int)$choice);
         $_SESSION['product_purchase_response'] = 'Selected promo ad is now live on website & apps!';
     }
@@ -293,20 +294,30 @@ if (isset($_POST['save_promo_ad']) || isset($_POST['save_and_activate_ad'])) {
         $dp_prod_id = (int)($_POST['promo_product_id'] ?? 0);
         $dp_label = trim((string)($_POST['promo_plan_label'] ?? ''));
         $avail_plans_lookup = bc_promo_get_available_data_plans($connection_server, $vendor_id);
+        $matched_plan = null;
         foreach ($avail_plans_lookup as $apl) {
-            if ($apl['data_type'] === $dp_dtype && $apl['network'] === $dp_net && strtolower($apl['plan_code']) === strtolower($dp_code) && ($dp_api_id === 0 || $apl['api_id'] === $dp_api_id)) {
-                $dp_api_id = (int)$apl['api_id'];
-                $dp_prod_id = (int)$apl['product_id'];
-                $dp_code = (string)$apl['plan_code'];
-                if ($dp_label === '') {
-                    $dp_label = strtoupper($apl['network']) . ' ' . $apl['data_type_label'] . ' ' . $apl['plan_name'];
+            if ($apl['data_type'] === $dp_dtype && $apl['network'] === $dp_net && strtolower($apl['plan_code']) === strtolower($dp_code)) {
+                if ($dp_api_id === 0 || $apl['api_id'] === $dp_api_id) {
+                    $matched_plan = $apl;
+                    break;
                 }
-                break;
+                if ($matched_plan === null) {
+                    $matched_plan = $apl;
+                }
+            }
+        }
+        if ($matched_plan !== null) {
+            $dp_api_id = (int)$matched_plan['api_id'];
+            $dp_prod_id = (int)$matched_plan['product_id'];
+            $dp_code = (string)$matched_plan['plan_code'];
+            if ($dp_label === '') {
+                $dp_label = strtoupper($matched_plan['network']) . ' ' . $matched_plan['data_type_label'] . ' ' . $matched_plan['plan_name'];
             }
         }
     }
 
     $posted_ad_id = (int)($_POST['ad_id'] ?? 0);
+    $save_and_activate = isset($_POST['save_and_activate_ad']);
     $saved_id = bc_promo_ads_save($connection_server, $vendor_id, [
         'id'                  => $posted_ad_id,
         'title'               => $_POST['title'] ?? 'Promo Offer',
@@ -329,7 +340,7 @@ if (isset($_POST['save_promo_ad']) || isset($_POST['save_and_activate_ad'])) {
         'promo_target_levels' => $_POST['promo_target_levels'] ?? 'all',
         'promo_starts_at'     => $_POST['promo_starts_at'] ?? '',
         'promo_expires_at'    => $_POST['promo_expires_at'] ?? '',
-        'is_active'           => isset($_POST['is_active']) ? 1 : 0,
+        'is_active'           => ($save_and_activate || isset($_POST['is_active'])) ? 1 : 0,
         'ai_generated'        => !empty($_POST['ai_generated']) ? 1 : 0,
     ]);
     if ($saved_id > 0 && isset($_POST['save_and_activate_ad'])) {
@@ -802,6 +813,7 @@ bc_adm_head($title, array("area" => "admin"));
                                             <div class="col-md-6">
                                                 <label class="form-label small fw-bold">Validity Starts At (Optional)</label>
                                                 <input type="datetime-local" name="promo_starts_at" id="edPromoStarts" class="form-control" value="<?php echo htmlspecialchars($fmt_dt_local($editing_ad['promo_starts_at'] ?? '')); ?>">
+                                                <div class="form-text" style="font-size:.7rem;">Leave blank to start immediately (server time: <?php echo htmlspecialchars(date('M j, H:i')); ?>).</div>
                                             </div>
                                             <div class="col-md-6">
                                                 <label class="form-label small fw-bold">Validity Expires At <span class="text-danger">*</span></label>
@@ -1230,9 +1242,24 @@ bc_adm_head($title, array("area" => "admin"));
             edPromoPlanCode.value = opt.dataset.code || '';
             edPromoPlanLabel.value = `${(opt.dataset.network || '').toUpperCase()} ${opt.dataset.dlabel || ''} ${opt.dataset.name || ''}`.trim();
             if (edOrigHint) {
-                const sp = Number(opt.dataset.smartPrice || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                const ap = Number(opt.dataset.apiPrice || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                edOrigHint.innerHTML = `Original API Pricing &mdash; Personal: <strong>₦${sp}</strong> &middot; Business: <strong>₦${ap}</strong> (${opt.dataset.days || '30'} days)`;
+                const spNum = Number(opt.dataset.smartPrice || 0);
+                const apNum = Number(opt.dataset.apiPrice || 0);
+                const sp = spNum.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                const ap = apNum.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                let html = `Original API Pricing &mdash; Personal: <strong>₦${sp}</strong> &middot; Business: <strong>₦${ap}</strong> (${opt.dataset.days || '30'} days)`;
+                const promoVal = Number(edPromoPrice ? edPromoPrice.value : 0);
+                if (on && promoVal > 0 && spNum > 0) {
+                    const diff = spNum - promoVal;
+                    if (diff > 0) {
+                        const pct = Math.round((diff / spNum) * 100);
+                        const diffStr = diff.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                        const promoStr = promoVal.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                        html += `<div class="text-success fw-semibold mt-1">Promo Override: ₦${promoStr} &middot; Users save <strong>₦${diffStr}</strong> (${pct}% off Personal)</div>`;
+                    } else {
+                        html += `<div class="text-warning fw-semibold mt-1">Note: Promo price (₦${promoVal.toFixed(2)}) is not lower than original Personal price (₦${sp}).</div>`;
+                    }
+                }
+                edOrigHint.innerHTML = html;
             }
         } else if (edOrigHint) {
             edOrigHint.textContent = '';
@@ -1357,6 +1384,7 @@ bc_adm_head($title, array("area" => "admin"));
         if (edIsDataPromo && edIsDataPromo.checked && Number(edAdId.value) === 0 && edPromoPlanSelect.value) {
             autofillCopyFromDataPromo();
         }
+        syncDataPromoUI();
     });
     if (edPromoExpires) edPromoExpires.addEventListener('input', renderLivePreview);
 
@@ -1365,9 +1393,6 @@ bc_adm_head($title, array("area" => "admin"));
             const hrs = Number(btn.dataset.hours || 24);
             const baseDate = (edPromoStarts && edPromoStarts.value) ? new Date(edPromoStarts.value) : new Date();
             const start = isNaN(baseDate.getTime()) ? new Date() : baseDate;
-            if (edPromoStarts && !edPromoStarts.value) {
-                edPromoStarts.value = toLocalInputStr(start);
-            }
             const end = new Date(start.getTime() + hrs * 3600 * 1000);
             if (edPromoExpires) edPromoExpires.value = toLocalInputStr(end);
             renderLivePreview();
@@ -1406,12 +1431,22 @@ bc_adm_head($title, array("area" => "admin"));
             edPromoExpires.value = toLocalInputStr(ad.promo_expires_at || '');
             if (isDp && edPromoPlanSelect) {
                 const targetKey = `${String(ad.promo_data_type || '').toLowerCase()}|${String(ad.promo_network || '').toLowerCase()}|${String(ad.promo_plan_code || '').toLowerCase()}|${Number(ad.promo_api_id || 0)}`;
+                const targetPrefix = `${String(ad.promo_data_type || '').toLowerCase()}|${String(ad.promo_network || '').toLowerCase()}|${String(ad.promo_plan_code || '').toLowerCase()}|`;
                 let matched = false;
                 for (let i = 0; i < edPromoPlanSelect.options.length; i++) {
                     if (edPromoPlanSelect.options[i].value === targetKey) {
                         edPromoPlanSelect.selectedIndex = i;
                         matched = true;
                         break;
+                    }
+                }
+                if (!matched) {
+                    for (let i = 0; i < edPromoPlanSelect.options.length; i++) {
+                        if (edPromoPlanSelect.options[i].value.startsWith(targetPrefix)) {
+                            edPromoPlanSelect.selectedIndex = i;
+                            matched = true;
+                            break;
+                        }
                     }
                 }
                 if (!matched) edPromoPlanSelect.value = '';
@@ -1472,7 +1507,7 @@ bc_adm_head($title, array("area" => "admin"));
                 target_service: 'data',
                 is_data_promo: 1,
                 promo_target_levels: 'all',
-                promo_starts_at: toLocalInputStr(now),
+                promo_starts_at: '',
                 promo_expires_at: toLocalInputStr(exp),
                 is_active: 1
             });
@@ -1501,6 +1536,7 @@ bc_adm_head($title, array("area" => "admin"));
                 btnAiSuggest.innerHTML = orig;
                 if (data.status === 'success' && data.ad) {
                     const a = data.ad;
+                    const keepDataPromo = !!(edIsDataPromo && edIsDataPromo.checked);
                     edAiGen.value = '1';
                     loadAdIntoEditor({
                         id: 0,
@@ -1513,13 +1549,27 @@ bc_adm_head($title, array("area" => "admin"));
                         tagline: a.tagline,
                         cta_text: a.cta_text,
                         target_service: a.service_key,
+                        is_data_promo: keepDataPromo ? 1 : 0,
+                        promo_data_type: keepDataPromo ? edPromoDataType.value : '',
+                        promo_network: keepDataPromo ? edPromoNetwork.value : '',
+                        promo_api_id: keepDataPromo ? edPromoApiId.value : 0,
+                        promo_product_id: keepDataPromo ? edPromoProductId.value : 0,
+                        promo_plan_code: keepDataPromo ? edPromoPlanCode.value : '',
+                        promo_plan_label: keepDataPromo ? edPromoPlanLabel.value : '',
+                        promo_price: keepDataPromo ? edPromoPrice.value : '',
+                        promo_target_levels: keepDataPromo ? edPromoTargetLevels.value : 'all',
+                        promo_starts_at: keepDataPromo ? edPromoStarts.value : '',
+                        promo_expires_at: keepDataPromo ? edPromoExpires.value : '',
                         is_active: 1
                     });
                     if (a.email_subject) document.getElementById('genSubject').value = a.email_subject;
                     if (a.email_body) document.getElementById('adText').value = a.email_body;
                     renderEmailPreview();
                     aiReasonBox.classList.remove('d-none');
-                    aiReasonBox.innerHTML = '<i class="bi bi-lightbulb-fill me-1 text-primary"></i><strong>AI Insight:</strong> ' + (a.reason || 'Generated concise ad.');
+                    const dataTip = (a.service_key === 'data' && !keepDataPromo)
+                        ? '<div class="mt-1 text-warning-emphasis"><strong>Important:</strong> AI Design only creates visual banner text. To charge a promo price at checkout, enable <strong>Data Plan Promo (Overrides Actual Plan Price)</strong> below and select the plan &amp; promo price.</div>'
+                        : '';
+                    aiReasonBox.innerHTML = '<i class="bi bi-lightbulb-fill me-1 text-primary"></i><strong>AI Insight:</strong> ' + (a.reason || 'Generated concise ad.') + dataTip;
                     if (typeof data.tokens_remaining !== 'undefined' && tokenLabel) tokenLabel.textContent = Number(data.tokens_remaining).toLocaleString();
                 } else {
                     alert(data.message || 'Could not generate AI ad.');
