@@ -499,6 +499,12 @@ if (!function_exists('bc_stepup_spadmin_verify')) {
             return 'Invalid Security PIN';
         }
         // Request fields can never select a weaker authentication policy.
+        // For bc-spadmin, Email OTP is allowed only when Google Auth is not activated
+        // (AccountSettings policy/unlock contexts retain explicit channel selection).
+        if (function_exists('bc_gauth_enrolled') && bc_gauth_enrolled($spadmin_row)
+            && !in_array((string)$context, array('action_channel_policy', 'enrollment_policy', 'security_question_policy', 'settings_unlock'), true)) {
+            $input['factor_method'] = 'google';
+        }
         return bc_stepup_actor_second_factor('sas_super_admin', $spadmin_row, $identity, $input, $context);
     }
 }

@@ -179,6 +179,7 @@ function bc_admin_wallet_handle($role,$actor) {
         exit;
     }
     if(isset($_POST['send_stepup_code'])){
+        if($role==='spadmin' && function_exists('bc_gauth_enrolled') && bc_gauth_enrolled($actor))$reply(false,'Google Authenticator is active on your account; enter your Google Authenticator code instead of Email OTP.');
         try{$p=bc_action_channels($table,$actor);if(!$p['email'])$reply(false,'Email OTP is disabled by your action verification policy.');}catch(Throwable $e){$reply(false,'Security policy unavailable.');}
         $error=bc_stepup_send_email_otp($role==='spadmin'?0:(int)$actor['id'],(string)$actor['email'],(string)$actor['email'],'share_fund','Administrative wallet adjustment');
         $ok_msg=$is_ajax?'SENT':'Verification code sent to your email.';

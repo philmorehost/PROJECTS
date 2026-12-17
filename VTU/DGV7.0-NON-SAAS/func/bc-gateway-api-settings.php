@@ -84,7 +84,7 @@ function bc_gateway_api_cards($db,$actor) {
     }
 }
 function bc_gateway_prices_save($db,$actor,$input) {
-    if(empty($GLOBALS['bc_paid_action_verified']) || !bc_gauth_enrolled($actor))return false;
+    if(empty($GLOBALS['bc_paid_action_verified']))return false;
     $begun=false;
     try{
         $prices=[];foreach(bc_fintech_api_providers() as $slug=>$meta)$prices[$slug]=bc_paid_money($input['fintech_api_price_'.$slug]??'');
