@@ -12,6 +12,12 @@ Options -Indexes
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
+    # Linux hosting is case-sensitive, but older clients may request login.php.
+    # Serve the canonical Login.php without relying on the filesystem's case rules.
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^login\.php$ Login.php [NC,L]
+
     # 1. Hide .php extension (Transparently serve /web/login as Login.php)
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d

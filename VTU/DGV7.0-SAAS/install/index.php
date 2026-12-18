@@ -4,6 +4,7 @@ mysqli_report(MYSQLI_REPORT_OFF);
 
 require_once __DIR__ . '/../func/bc-secure-session.php';
 bc_secure_session_start();
+require_once __DIR__ . '/../func/bc-installer-tools.php';
 
 // Shared installer layout (byte-identical across editions).
 require_once __DIR__ . '/../func/bc-installer-shell.php';
@@ -14,18 +15,22 @@ $success = '';
 $activationCodeInput = '';
 
 // If already installed, don't allow re-installation
-if (file_exists('../func/db-json.php') && $step < 4) {
-    // Verify connection to see if it's a valid installation
-    include('../func/db-dtl.php');
-    if (isset($mySqlServer)) { // Variables are exported by db-dtl.php
-        $conn = @mysqli_connect($mySqlServer, $mySqlUser, $mySqlPass, $mySqlDBName);
-        if ($conn) {
-            $check_admin = @mysqli_query($conn, "SELECT id FROM sas_super_admin LIMIT 1");
-            if ($check_admin && mysqli_num_rows($check_admin) > 0) {
-                header("Location: /");
-                exit;
+if (file_exists(__DIR__ . '/../func/db-json.php') && $step < 4) {
+    try {
+        // Verify connection to see if it's a valid installation
+        include(__DIR__ . '/../func/db-dtl.php');
+        if (isset($mySqlServer)) { // Variables are exported by db-dtl.php
+            $conn = @mysqli_connect($mySqlServer, $mySqlUser, $mySqlPass, $mySqlDBName);
+            if ($conn) {
+                $check_admin = @mysqli_query($conn, "SELECT id FROM sas_super_admin LIMIT 1");
+                if ($check_admin && mysqli_num_rows($check_admin) > 0) {
+                    header("Location: /");
+                    exit;
+                }
             }
         }
+    } catch (Throwable $installCheckError) {
+        error_log('[DGV7 installer] Existing database configuration is invalid; repair can continue through the installer.');
     }
 }
 
@@ -140,41 +145,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 "pass" => $pass,
                 "dbname" => $name
             ];
-            $json = "<?php\n\$db_json_decode = json_decode('" . json_encode($db_config) . "', true);\n?>";
-            if (file_put_contents("../func/db-json.php", $json) === false) {
+            $json = bc_installer_db_config_source($db_config);
+            $db_config_file = __DIR__ . '/../func/db-json.php';
+            if (file_put_contents($db_config_file, $json, LOCK_EX) === false) {
                 $error = "Failed to write to func/db-json.php. Check folder permissions.";
             } else {
                 // Initialize database schema
                 $connection_server = $conn;
+                $schema_error = null;
                 try {
-                    include("../func/bc-tables.php");
+                    $GLOBALS['bc_tables_force_run'] = true;
+                    include(__DIR__ . '/../func/bc-tables.php');
+                    if (!bc_installer_schema_ready($conn, BC_TABLES_VERSION, $schema_error)) {
+                        throw new RuntimeException((string)$schema_error);
+                    }
                 } catch (\Throwable $t) {
-                    error_log("Schema setup notice: " . $t->getMessage());
+                    $schema_error = $t->getMessage();
+                    error_log("[DGV7 installer] Schema setup failed: " . $schema_error);
+                } finally {
+                    unset($GLOBALS['bc_tables_force_run']);
                 }
 
-                // Persist license into sas_super_admin_options immediately upon DB creation
-                // so step 3 interruption cannot drop the validated key.
-                include_once('../func/bc-levelup.php');
-                $step2_key = trim((string)($_SESSION['install_license_key'] ?? ''));
-                if ($step2_key === '' && function_exists('bc_read_activation')) {
-                    $step2_key = bc_read_activation();
-                }
-                $step2_domain = preg_replace('/^www\./i', '', trim((string)($_SESSION['install_license_domain'] ?? ($_SERVER['HTTP_HOST'] ?? 'localhost'))));
-                if ($step2_key !== '' && function_exists('bc_store_license_option')) {
-                    bc_store_license_option($conn, 'license_key', $step2_key);
-                    bc_store_license_option($conn, 'license_domain', $step2_domain);
-                    bc_store_license_option($conn, 'license_status', 'valid');
-                    bc_store_license_option($conn, 'license_last_check', date('Y-m-d H:i:s'));
-                    @mysqli_query($conn, "DELETE FROM sas_super_admin_options WHERE option_name='license_invalid_since'");
-                }
-                
-                $_SESSION['install_db_host'] = $host;
-                $_SESSION['install_db_name'] = $name;
-                $_SESSION['install_db_user'] = $user;
-                $_SESSION['install_db_pass'] = $pass;
+                if ($schema_error !== null) {
+                    $error = "Database schema setup did not complete. Check database permissions and logs/php_errors.log, then retry installation.";
+                } else {
+                    // Persist license into sas_super_admin_options immediately upon DB creation
+                    // so step 3 interruption cannot drop the validated key.
+                    include_once(__DIR__ . '/../func/bc-levelup.php');
+                    $step2_key = trim((string)($_SESSION['install_license_key'] ?? ''));
+                    if ($step2_key === '' && function_exists('bc_read_activation')) {
+                        $step2_key = bc_read_activation();
+                    }
+                    $step2_domain = preg_replace('/^www\./i', '', trim((string)($_SESSION['install_license_domain'] ?? ($_SERVER['HTTP_HOST'] ?? 'localhost'))));
+                    if ($step2_key !== '' && function_exists('bc_store_license_option')) {
+                        bc_store_license_option($conn, 'license_key', $step2_key);
+                        bc_store_license_option($conn, 'license_domain', $step2_domain);
+                        bc_store_license_option($conn, 'license_status', 'valid');
+                        bc_store_license_option($conn, 'license_last_check', date('Y-m-d H:i:s'));
+                        @mysqli_query($conn, "DELETE FROM sas_super_admin_options WHERE option_name='license_invalid_since'");
+                    }
 
-                header("Location: ?step=3");
-                exit;
+                    $_SESSION['install_db_host'] = $host;
+                    $_SESSION['install_db_name'] = $name;
+                    $_SESSION['install_db_user'] = $user;
+                    $_SESSION['install_db_pass'] = $pass;
+
+                    header("Location: ?step=3");
+                    exit;
+                }
             }
         }
     } elseif ($step === 3) {
@@ -193,10 +211,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = "Passwords do not match.";
         } else {
             // Connect to DB using database configuration file
-            include_once("../func/db-dtl.php");
-            $conn = @mysqli_connect($mySqlServer, $mySqlUser, $mySqlPass, $mySqlDBName);
+            $conn = false;
+            try {
+                include_once(__DIR__ . '/../func/db-dtl.php');
+                $conn = @mysqli_connect($mySqlServer, $mySqlUser, $mySqlPass, $mySqlDBName);
+            } catch (Throwable $installConfigError) {
+                error_log('[DGV7 installer] Step 3 could not read the generated database configuration.');
+            }
             if (!$conn) {
-                $error = "Database connection lost. Please restart installation.";
+                $error = "Database configuration is invalid or the connection was lost. Return to step 2 and save the database settings again.";
+            } elseif (!bc_installer_schema_ready($conn, null, $schema_error)) {
+                error_log('[DGV7 installer] Step 3 blocked because schema is incomplete: ' . $schema_error);
+                $error = "Database schema setup is incomplete. Return to step 2 and retry after checking database permissions.";
             } else {
                 // password_hash() (bcrypt), not md5(): the super-admin row is verified in PHP by
                 // bc_verify_password(), which also still accepts legacy raw-MD5 rows.
@@ -215,7 +241,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // the 48h grace-period lock both read license_key/license_status from the DB.
                     // A missing DB row made a fresh, valid install look unlicensed and get
                     // "suspended" the moment the license status was refreshed.
-                    include_once('../func/bc-levelup.php');
+                    include_once(__DIR__ . '/../func/bc-levelup.php');
                     $install_license_key = isset($_SESSION['install_license_key']) ? trim($_SESSION['install_license_key']) : '';
                     if ($install_license_key === '' && function_exists('bc_read_activation')) {
                         $install_license_key = bc_read_activation();

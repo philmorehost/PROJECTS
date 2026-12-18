@@ -26,6 +26,7 @@ if (!is_dir($_bc_log_dir)) {
 }
 ini_set('log_errors', '1');
 ini_set('error_log', $_bc_log_dir . '/php_errors.log');
+require_once __DIR__ . '/bc-error-alert.php';
 
 // ── Custom error handler (Legacy-Safe) ────────────────────────────────────────
 set_error_handler(function ($errno, $errstr, $errfile, $errline) {
@@ -51,6 +52,7 @@ set_exception_handler(function ($e) {
     $log_msg = '[DGV-EXCEPTION] ' . $e->getMessage() . ' in ' . $short_file . ':' . $e->getLine();
     error_log($log_msg);
     @file_put_contents(dirname(__DIR__) . '/logs/php_errors.log', '[' . gmdate('Y-m-d H:i:s') . ' UTC] ' . $log_msg . "\n", FILE_APPEND | LOCK_EX);
+    $alert_sent = bc_error_alert_send('exception', get_class($e) . ': ' . $e->getMessage(), $e->getFile(), $e->getLine(), dirname(__DIR__), 'vendor_admin');
 
     // Detect if client expects JSON or if it's an API route
     $is_json_route = false;
@@ -88,7 +90,7 @@ set_exception_handler(function ($e) {
                 . '.card{text-align:center;padding:40px;background:#fff;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08);max-width:400px}'
                 . 'h2{color:#dc2626;margin-bottom:8px}p{color:#6b7280;margin:0}</style></head>'
                 . '<body><div class="card"><h2>Something went wrong</h2>'
-                . '<p>The system encountered an error. Our team has been notified.</p>'
+                . '<p>The system encountered an error. ' . ($alert_sent ? 'Our team has been notified.' : 'The error was logged for investigation.') . '</p>'
                 . '<p style="margin-top:16px"><a href="javascript:history.back()" style="color:#3b82f6">← Go Back</a></p>'
                 . '</div></body></html>';
         }
@@ -107,6 +109,7 @@ register_shutdown_function(function () {
     $log_msg = '[DGV-FATAL-SHUTDOWN] ' . ($err['message'] ?? 'Fatal error') . ' in ' . $short_file . ':' . (int)($err['line'] ?? 0);
     error_log($log_msg);
     @file_put_contents(dirname(__DIR__) . '/logs/php_errors.log', '[' . gmdate('Y-m-d H:i:s') . ' UTC] ' . $log_msg . "\n", FILE_APPEND | LOCK_EX);
+    $alert_sent = bc_error_alert_send('fatal', $err['message'] ?? 'Fatal error', $err['file'] ?? '', (int)($err['line'] ?? 0), dirname(__DIR__), 'vendor_admin');
 
     if (defined('CRON_CLI') || headers_sent()) return;
 
@@ -142,7 +145,7 @@ register_shutdown_function(function () {
             . '.card{text-align:center;padding:40px;background:#fff;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08);max-width:400px}'
             . 'h2{color:#dc2626;margin-bottom:8px}p{color:#6b7280;margin:0}</style></head>'
             . '<body><div class="card"><h2>Something went wrong</h2>'
-            . '<p>The system encountered an error. Our team has been notified.</p>'
+            . '<p>The system encountered an error. ' . ($alert_sent ? 'Our team has been notified.' : 'The error was logged for investigation.') . '</p>'
             . '<p style="margin-top:16px"><a href="javascript:history.back()" style="color:#3b82f6">← Go Back</a></p>'
             . '</div></body></html>';
     }
