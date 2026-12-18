@@ -16,7 +16,7 @@
 // leaves no marker and the next request runs the file again - everything here is written to be
 // repeatable, which is what makes that safe.
 // To force a full run regardless (installer, debugging): $GLOBALS['bc_tables_force_run'] = true;
-if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.12.16-vreg-verify-1');
+if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.12.18-kyc-policy-1');
 
 if (!function_exists('bc_ensure_wallet_transactional_schema')) {
     function bc_ensure_wallet_transactional_schema($connection_server) {
@@ -125,7 +125,24 @@ if ($create_super_admin_table) {
 $create_super_admin_status_message_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_super_admin_status_messages (message LONGTEXT NOT NULL, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
 
 //Create Vendors Table
-$create_vendor_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_vendors (id INT NOT NULL AUTO_INCREMENT, email VARCHAR(225) NOT NULL, password VARCHAR(225) NOT NULL, firstname VARCHAR(225) NOT NULL, lastname VARCHAR(225) NOT NULL, phone_number VARCHAR(225) NOT NULL, balance DECIMAL(65,30) UNSIGNED NOT NULL, website_url VARCHAR(225) NOT NULL, home_address VARCHAR(225) NOT NULL, bank_code VARCHAR(225), account_number VARCHAR(225), bvn VARCHAR(225), nin VARCHAR(225), status INT UNSIGNED NOT NULL, reg_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, last_login VARCHAR(225), force_security_pin TINYINT(1) DEFAULT 0, force_2fa TINYINT(1) DEFAULT 0, force_google_sso TINYINT(1) DEFAULT 0, totp_secret VARCHAR(225), two_factor_type VARCHAR(20) DEFAULT 'none', google_client_id VARCHAR(225), security_pin VARCHAR(255), is_blocked TINYINT(1) DEFAULT 0, failed_login_count INT DEFAULT 0, last_failed_login TIMESTAMP NULL, failed_pin_count INT DEFAULT 0, last_failed_pin TIMESTAMP NULL, smtp_host VARCHAR(255) DEFAULT NULL, smtp_user VARCHAR(255) DEFAULT NULL, smtp_pass VARCHAR(255) DEFAULT NULL, smtp_port VARCHAR(50) DEFAULT NULL, smtp_sec VARCHAR(50) DEFAULT NULL, PRIMARY KEY (id))");
+$create_vendor_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_vendors (id INT NOT NULL AUTO_INCREMENT, email VARCHAR(225) NOT NULL, password VARCHAR(225) NOT NULL, firstname VARCHAR(225) NOT NULL, lastname VARCHAR(225) NOT NULL, phone_number VARCHAR(225) NOT NULL, balance DECIMAL(65,30) UNSIGNED NOT NULL, website_url VARCHAR(225) NOT NULL, home_address VARCHAR(225) NOT NULL, bank_code VARCHAR(225), account_number VARCHAR(225), bvn VARCHAR(225), nin VARCHAR(225), status INT UNSIGNED NOT NULL, reg_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, last_login VARCHAR(225), force_security_pin TINYINT(1) DEFAULT 0, force_2fa TINYINT(1) DEFAULT 0, force_google_sso TINYINT(1) DEFAULT 0, force_kyc TINYINT(1) NOT NULL DEFAULT 0, totp_secret VARCHAR(225), two_factor_type VARCHAR(20) DEFAULT 'none', google_client_id VARCHAR(225), security_pin VARCHAR(255), is_blocked TINYINT(1) DEFAULT 0, failed_login_count INT DEFAULT 0, last_failed_login TIMESTAMP NULL, failed_pin_count INT DEFAULT 0, last_failed_pin TIMESTAMP NULL, smtp_host VARCHAR(255) DEFAULT NULL, smtp_user VARCHAR(255) DEFAULT NULL, smtp_pass VARCHAR(255) DEFAULT NULL, smtp_port VARCHAR(50) DEFAULT NULL, smtp_sec VARCHAR(50) DEFAULT NULL, PRIMARY KEY (id))");
+
+// Keep existing databases aligned with the canonical vendor schema.
+if ($create_vendor_table) {
+    $force_kyc_column = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendors LIKE 'force_kyc'");
+    if ($force_kyc_column && mysqli_num_rows($force_kyc_column) === 0) {
+        if (!@mysqli_query($connection_server, "ALTER TABLE sas_vendors ADD COLUMN force_kyc TINYINT(1) NOT NULL DEFAULT 0")) {
+            error_log('[DGV-SCHEMA] Could not add sas_vendors.force_kyc; schema version was not advanced.');
+            return;
+        }
+    } elseif (!$force_kyc_column) {
+        error_log('[DGV-SCHEMA] Could not inspect sas_vendors.force_kyc; schema version was not advanced.');
+        return;
+    }
+} else {
+    error_log('[DGV-SCHEMA] Could not create or inspect sas_vendors; schema version was not advanced.');
+    return;
+}
 
 if ($create_vendor_table) {
     $cols = [

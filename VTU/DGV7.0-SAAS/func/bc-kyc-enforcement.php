@@ -1,4 +1,33 @@
 <?php
+if (!function_exists('bc_kyc_ensure_vendor_policy_column')) {
+    function bc_kyc_ensure_vendor_policy_column($db, $vendor_id) {
+        $columns = @mysqli_query($db, "SHOW COLUMNS FROM sas_vendors LIKE 'force_kyc'");
+        if ($columns && mysqli_num_rows($columns) > 0) return true;
+        if (!$columns) {
+            $error = preg_replace('/[\r\n\t]+/', ' ', (string)mysqli_error($db));
+            error_log('[DGV-KYC] schema autoheal failed reason=column_inspection_failed vendor_id='.(int)$vendor_id.' db_errno='.mysqli_errno($db).' db_error='.substr($error,0,1000));
+            return false;
+        }
+
+        if (@mysqli_query($db, "ALTER TABLE sas_vendors ADD COLUMN force_kyc TINYINT(1) NOT NULL DEFAULT 0")) {
+            error_log('[DGV-KYC] schema autoheal added sas_vendors.force_kyc vendor_id='.(int)$vendor_id);
+            return true;
+        }
+
+        $alter_errno = mysqli_errno($db);
+        $alter_error = preg_replace('/[\r\n\t]+/', ' ', (string)mysqli_error($db));
+        if ($alter_errno === 1060) {
+            $columns = @mysqli_query($db, "SHOW COLUMNS FROM sas_vendors LIKE 'force_kyc'");
+            if ($columns && mysqli_num_rows($columns) > 0) {
+                error_log('[DGV-KYC] schema autoheal observed concurrent sas_vendors.force_kyc addition vendor_id='.(int)$vendor_id);
+                return true;
+            }
+        }
+        error_log('[DGV-KYC] schema autoheal failed reason=column_add_failed vendor_id='.(int)$vendor_id.' db_errno='.$alter_errno.' db_error='.substr($alter_error,0,1000));
+        return false;
+    }
+}
+
 /** Fresh local policy read. Never establish authorization from session/option caches. */
 function bc_kyc_enforcement_current($vendor_id){
     $vendor_id=(int)$vendor_id;
@@ -19,9 +48,20 @@ function bc_kyc_enforcement_current($vendor_id){
         FROM sas_vendors v WHERE v.id=? LIMIT 1";
     $stmt=mysqli_prepare($connection_server,$sql);
     if(!$stmt){
+        $prepare_errno=mysqli_errno($connection_server);
         $error=preg_replace('/[\r\n\t]+/',' ',(string)mysqli_error($connection_server));
-        error_log('[DGV-KYC] policy lookup failed reason=prepare_failed vendor_id='.$vendor_id.' db_errno='.mysqli_errno($connection_server).' db_error='.substr($error,0,1000));
-        throw new RuntimeException('KYC policy is unavailable.');
+        if($prepare_errno===1054 && stripos($error,'force_kyc')!==false
+            && bc_kyc_ensure_vendor_policy_column($connection_server,$vendor_id)) {
+            $stmt=mysqli_prepare($connection_server,$sql);
+            if(!$stmt){
+                $prepare_errno=mysqli_errno($connection_server);
+                $error=preg_replace('/[\r\n\t]+/',' ',(string)mysqli_error($connection_server));
+            }
+        }
+        if(!$stmt){
+            error_log('[DGV-KYC] policy lookup failed reason=prepare_failed vendor_id='.$vendor_id.' db_errno='.$prepare_errno.' db_error='.substr($error,0,1000));
+            throw new RuntimeException('KYC policy is unavailable.');
+        }
     }
     if(!mysqli_stmt_bind_param($stmt,'i',$vendor_id)){
         $error=preg_replace('/[\r\n\t]+/',' ',(string)mysqli_stmt_error($stmt));
