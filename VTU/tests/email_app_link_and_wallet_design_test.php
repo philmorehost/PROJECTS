@@ -175,8 +175,23 @@ $debitNotice = bc_wallet_notice_email([
     'description' => 'MTN 2GB Data',
     'status' => 1,
 ]);
-ew_check(strpos($debitNotice['body'], 'WALLET DEBIT') !== false && strpos($debitNotice['body'], '- NGN 1,500.00') !== false,
-    'Debit variant renders WALLET DEBIT badge and formatted negative amount');
+ew_check(strpos($debitNotice['body'], 'DEBIT RECORDED') !== false && strpos($debitNotice['body'], '- NGN 1,500.00') !== false,
+    'Debit variant confirms the wallet debit and formats the negative amount');
+
+$provisionalDebitNotice = bc_wallet_notice_email([
+    'direction' => 'debit',
+    'label' => 'Data Purchase',
+    'reference' => 'TX-PROVISIONAL',
+    'charged' => '1270',
+    'before' => '4758.52',
+    'after' => '3488.52',
+    'description' => 'Glo CG Data',
+    'status' => 3,
+]);
+ew_check(strpos($provisionalDebitNotice['body'], 'FAILED') === false && strpos($provisionalDebitNotice['body'], 'Debit recorded') !== false,
+    'Provisional purchase failure state cannot mislabel a committed wallet debit as failed');
+ew_check(strpos($provisionalDebitNotice['body'], 'final delivery status') !== false,
+    'Wallet debit notice distinguishes balance update from service delivery');
 
 $pendingNotice = bc_wallet_notice_email([
     'direction' => 'debit',
@@ -188,8 +203,8 @@ $pendingNotice = bc_wallet_notice_email([
     'description' => 'Bank payout',
     'status' => 2,
 ]);
-ew_check(strpos($pendingNotice['body'], 'PENDING') !== false && strpos($pendingNotice['body'], 'Pending') !== false,
-    'Pending status variant renders PENDING badge');
+ew_check(strpos($pendingNotice['body'], 'PENDING') === false && strpos($pendingNotice['body'], 'Debit recorded') !== false,
+    'Provisional pending fulfillment state does not override the committed wallet debit status');
 
 // Case G: bc-incident-wallet.php integrates bc_wallet_notice_email in both editions
 foreach ($editions as $ed) {

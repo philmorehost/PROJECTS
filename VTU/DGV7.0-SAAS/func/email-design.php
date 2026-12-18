@@ -168,39 +168,19 @@ function bc_wallet_notice_email($params) {
     $fmt_charged = 'NGN ' . number_format($charged_num, 2, '.', ',');
     $fmt_before = $before_num !== null ? 'NGN ' . number_format($before_num, 2, '.', ',') : '';
     $fmt_after = 'NGN ' . number_format($after_num, 2, '.', ',');
-    $status_int = (int)($params['status'] ?? 1);
-    $status_text = $status_int === 1 ? ($is_refund ? 'Refund Credited' : 'Completed') : ($status_int === 2 ? 'Pending' : 'Failed');
+    $status_text = $is_refund ? 'Refund credited' : ($direction === 'debit' ? 'Debit recorded' : 'Credit recorded');
     $raw_desc = html_entity_decode(strip_tags((string)($params['description'] ?? '')), ENT_QUOTES, 'UTF-8');
     $clean_desc = trim((string)preg_replace('/\s+/', ' ', $raw_desc));
     $date_str = trim((string)($params['date'] ?? date('d M Y, h:i A')));
     $firstname = trim(strip_tags((string)($params['firstname'] ?? '')));
     $greeting = $firstname !== '' ? 'Hello ' . htmlspecialchars($firstname, ENT_QUOTES, 'UTF-8') . ',' : 'Hello,';
 
-    if ($status_int === 2) {
-        $badge_label = 'PENDING';
-        $card_bg = '#fffbeb';
-        $card_border = '#fde68a';
-        $accent_color = '#b45309';
-        $pill_bg = '#fef3c7';
-    } elseif ($status_int === 3) {
-        $badge_label = 'FAILED';
-        $card_bg = '#fef2f2';
-        $card_border = '#fecaca';
-        $accent_color = '#b91c1c';
-        $pill_bg = '#fee2e2';
-    } elseif ($direction === 'credit') {
-        $badge_label = $is_refund ? 'REFUND CREDITED' : 'WALLET CREDIT';
-        $card_bg = '#f0fdf4';
-        $card_border = '#bbf7d0';
-        $accent_color = '#15803d';
-        $pill_bg = '#dcfce7';
-    } else {
-        $badge_label = 'WALLET DEBIT';
-        $card_bg = '#fef2f2';
-        $card_border = '#fecaca';
-        $accent_color = '#b91c1c';
-        $pill_bg = '#fee2e2';
-    }
+    $badge_label = $is_refund ? 'REFUND CREDITED' : ($direction === 'credit' ? 'WALLET CREDITED' : 'DEBIT RECORDED');
+    $card_bg = '#f0fdf4';
+    $card_border = '#bbf7d0';
+    $accent_color = '#15803d';
+    $pill_bg = '#dcfce7';
+    $amount_color = $direction === 'debit' ? '#b91c1c' : '#15803d';
 
     $sign = $direction === 'credit' ? '+ ' : '- ';
     $summary_line = $is_refund
@@ -215,7 +195,7 @@ function bc_wallet_notice_email($params) {
     $rows[] = array('Amount', $fmt_charged);
     if ($fmt_before !== '') $rows[] = array('Previous Balance', $fmt_before);
     $rows[] = array('New Balance', $fmt_after, false, true);
-    $rows[] = array('Status', $status_text);
+    $rows[] = array('Wallet Update', $status_text);
     $rows[] = array('Date & Time', $date_str);
     if ($clean_desc !== '') $rows[] = array('Description', $clean_desc);
 
@@ -239,13 +219,13 @@ function bc_wallet_notice_email($params) {
         . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:' . $card_bg . ';border:1px solid ' . $card_border . ';border-radius:12px;margin:0 0 18px 0;">'
         . '<tr><td style="padding:18px 18px;text-align:center;">'
         . '<span style="display:inline-block;padding:4px 12px;background-color:' . $pill_bg . ';color:' . $accent_color . ';border-radius:999px;font-size:11px;font-weight:700;letter-spacing:1px;font-family:Arial,Helvetica,sans-serif;">' . $badge_label . '</span>'
-        . '<div style="margin-top:10px;color:' . $accent_color . ';font-size:26px;font-weight:800;letter-spacing:-0.3px;font-family:Arial,Helvetica,sans-serif;">' . htmlspecialchars($sign . $fmt_charged, ENT_QUOTES, 'UTF-8') . '</div>'
+        . '<div style="margin-top:10px;color:' . $amount_color . ';font-size:26px;font-weight:800;letter-spacing:-0.3px;font-family:Arial,Helvetica,sans-serif;">' . htmlspecialchars($sign . $fmt_charged, ENT_QUOTES, 'UTF-8') . '</div>'
         . '<div style="margin-top:6px;color:#475569;font-size:13px;font-family:Arial,Helvetica,sans-serif;">New Balance: <strong style="color:#0f172a;">' . htmlspecialchars($fmt_after, ENT_QUOTES, 'UTF-8') . '</strong></div>'
         . '</td></tr></table>'
         . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:0 0 18px 0;">'
         . $rows_html
         . '</table>'
-        . '<p style="margin:0;color:#64748b;font-size:12.5px;line-height:1.5;">If you did not authorize or recognize this transaction, please contact our support team immediately.</p>';
+        . '<p style="margin:0;color:#64748b;font-size:12.5px;line-height:1.5;">This email confirms the wallet balance update only. Check your transaction history for the final delivery status of the requested service. If you did not authorize this wallet update, please contact our support team immediately.</p>';
 
     return array(
         'subject' => $subject,
