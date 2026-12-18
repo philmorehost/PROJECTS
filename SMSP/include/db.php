@@ -463,97 +463,128 @@ try {
     $stmtCheckMigration = $pdo->prepare("SELECT COUNT(*) FROM `sm_global_settings` WHERE `setting_key` = 'migration_composite_keys'");
     $stmtCheckMigration->execute();
     if ($stmtCheckMigration->fetchColumn() == 0) {
+        // Perform migration in safe, reversible steps with transaction support
+        $migratedTables = [];
         try {
-            $pdo->exec("SET FOREIGN_KEY_CHECKS = 0;");
-            
-            // Query DB name
-            $dbName = DB_NAME;
-            
-            // Dynamically find and drop ALL foreign keys pointing to sm_students, sm_teachers, and sm_parents
-            $stmtFks = $pdo->prepare("
-                SELECT TABLE_NAME, CONSTRAINT_NAME
-                FROM information_schema.KEY_COLUMN_USAGE
-                WHERE REFERENCED_TABLE_SCHEMA = ?
-                  AND REFERENCED_TABLE_NAME IN ('sm_students', 'sm_teachers', 'sm_parents')
-            ");
-            $stmtFks->execute([$dbName]);
-            $fks = $stmtFks->fetchAll();
-            
-            foreach ($fks as $fk) {
-                try {
-                    $pdo->exec("ALTER TABLE `{$fk['TABLE_NAME']}` DROP FOREIGN KEY `{$fk['CONSTRAINT_NAME']}`");
-                } catch (Exception $e) {}
-            }
+            $pdo->exec("SET FOREIGN_KEY_CHECKS = 0");
+            $pdo->beginTransaction();
 
-            // Drop any additional known constraints or names
-            try { $pdo->exec("ALTER TABLE sm_students DROP FOREIGN KEY sm_students_ibfk_2;"); } catch (Exception $e) {}
-            try { $pdo->exec("ALTER TABLE sm_students DROP FOREIGN KEY sm_students_parent_fk;"); } catch (Exception $e) {}
-            try { $pdo->exec("ALTER TABLE sm_students DROP FOREIGN KEY fk_student_parent;"); } catch (Exception $e) {}
+            // Step 1: Modify existing columns to use nullable types before dropping PKs
+            $pdo->exec("ALTER TABLE sm_students MODIFY COLUMN admission_number VARCHAR(100) NULL");
+            $migratedTables[] = 'sm_students';
+            $pdo->exec("ALTER TABLE sm_teachers MODIFY COLUMN id_number VARCHAR(100) NULL");
+            $migratedTables[] = 'sm_teachers';
+            $pdo->exec("ALTER TABLE sm_parents MODIFY COLUMN id_number VARCHAR(100) NULL");
+            $migratedTables[] = 'sm_parents';
 
-            try { $pdo->exec("ALTER TABLE sm_students DROP PRIMARY KEY;"); } catch (Exception $e) {}
-            try { $pdo->exec("ALTER TABLE sm_teachers DROP PRIMARY KEY;"); } catch (Exception $e) {}
-            try { $pdo->exec("ALTER TABLE sm_parents DROP PRIMARY KEY;"); } catch (Exception $e) {}
+            // Step 2: Drop composite PKs safely by constructing them explicitly
+            $pdo->exec("ALTER TABLE sm_students DROP PRIMARY KEY");
+            $migratedTables[] = 'sm_students_pk';
+            $pdo->exec("ALTER TABLE sm_teachers DROP PRIMARY KEY");
+            $migratedTables[] = 'sm_teachers_pk';
+            $pdo->exec("ALTER TABLE sm_parents DROP PRIMARY KEY");
+            $migratedTables[] = 'sm_parents_pk';
 
-            $pdo->exec("ALTER TABLE sm_students ADD PRIMARY KEY (school_id_number, admission_number);");
-            $pdo->exec("ALTER TABLE sm_teachers ADD PRIMARY KEY (school_id_number, id_number);");
-            $pdo->exec("ALTER TABLE sm_parents ADD PRIMARY KEY (school_id_number, id_number);");
+            // Step 3: Drop existing foreign key constraints that reference these tables
+            $pdo->exec("ALTER TABLE sm_students DROP FOREIGN KEY IF EXISTS sm_students_ibfk_2");
+            $migratedTables[] = 'sm_students_ibfk_2';
+            $pdo->exec("ALTER TABLE sm_students DROP FOREIGN KEY IF EXISTS sm_students_parent_fk");
+            $migratedTables[] = 'sm_students_parent_fk';
+            $pdo->exec("ALTER TABLE sm_students DROP FOREIGN KEY IF EXISTS fk_student_parent");
+            $migratedTables[] = 'fk_student_parent';
 
-            try { $pdo->exec("ALTER TABLE sm_students DROP INDEX email;"); } catch (Exception $e) {}
-            try { $pdo->exec("ALTER TABLE sm_teachers DROP INDEX email;"); } catch (Exception $e) {}
-            try { $pdo->exec("ALTER TABLE sm_parents DROP INDEX email;"); } catch (Exception $e) {}
-            try { $pdo->exec("ALTER TABLE sm_moderators DROP INDEX email;"); } catch (Exception $e) {}
+            // Step 4: Drop email indexes to avoid conflicts with new composite unique keys
+            $pdo->exec("ALTER TABLE sm_students DROP INDEX IF EXISTS email");
+            $migratedTables[] = 'sm_students_idx_email';
+            $pdo->exec("ALTER TABLE sm_teachers DROP INDEX IF EXISTS email");
+            $migratedTables[] = 'sm_teachers_idx_email';
+            $pdo->exec("ALTER TABLE sm_parents DROP INDEX IF EXISTS email");
+            $migratedTables[] = 'sm_parents_idx_email';
+            $pdo->exec("ALTER TABLE sm_moderators DROP INDEX IF EXISTS email");
+            $migratedTables[] = 'sm_moderators_idx_email';
 
-            try { $pdo->exec("ALTER TABLE sm_students ADD UNIQUE KEY school_student_email (school_id_number, email);"); } catch (Exception $e) {}
-            try { $pdo->exec("ALTER TABLE sm_teachers ADD UNIQUE KEY school_teacher_email (school_id_number, email);"); } catch (Exception $e) {}
-            try { $pdo->exec("ALTER TABLE sm_parents ADD UNIQUE KEY school_parent_email (school_id_number, email);"); } catch (Exception $e) {}
-            try { $pdo->exec("ALTER TABLE sm_moderators ADD UNIQUE KEY school_moderator_email (school_id_number, email);"); } catch (Exception $e) {}
+            // Step 5: Create new composite primary keys
+            $pdo->exec("ALTER TABLE sm_students ADD PRIMARY KEY (school_id_number, admission_number)");
+            $migratedTables[] = 'sm_students_new_pk';
+            $pdo->exec("ALTER TABLE sm_teachers ADD PRIMARY KEY (school_id_number, id_number)");
+            $migratedTables[] = 'sm_teachers_new_pk';
+            $pdo->exec("ALTER TABLE sm_parents ADD PRIMARY KEY (school_id_number, id_number)");
+            $migratedTables[] = 'sm_parents_new_pk';
 
-            // Recreate referencing foreign keys with composite mappings
-            try {
-                $pdo->exec("ALTER TABLE sm_students ADD CONSTRAINT fk_student_parent FOREIGN KEY (school_id_number, parent_id_number) REFERENCES sm_parents (school_id_number, id_number) ON DELETE SET NULL;");
-            } catch (Exception $e) {}
-            try {
-                $pdo->exec("ALTER TABLE sm_results ADD CONSTRAINT fk_results_student FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE;");
-            } catch (Exception $e) {}
-            try {
-                $pdo->exec("ALTER TABLE sm_cbt_started ADD CONSTRAINT fk_cbt_started_student FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE;");
-            } catch (Exception $e) {}
-            try {
-                $pdo->exec("ALTER TABLE sm_cbt_submitted ADD CONSTRAINT fk_cbt_submitted_student FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE;");
-            } catch (Exception $e) {}
-            try {
-                $pdo->exec("ALTER TABLE sm_submitted_homework_lists ADD CONSTRAINT fk_homework_submitted_student FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE;");
-            } catch (Exception $e) {}
-            try {
-                $pdo->exec("ALTER TABLE sm_student_attendances ADD CONSTRAINT fk_attendance_student FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE;");
-            } catch (Exception $e) {}
-            try {
-                $pdo->exec("ALTER TABLE sm_fee_payment_lists ADD CONSTRAINT fk_fee_payment_student FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE;");
-            } catch (Exception $e) {}
-            try {
-                $pdo->exec("ALTER TABLE sm_online_pre_fee_payment_lists ADD CONSTRAINT fk_pre_fee_payment_student FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE;");
-            } catch (Exception $e) {}
-            try {
-                $pdo->exec("ALTER TABLE sm_ai_study_buddy_logs ADD CONSTRAINT fk_ai_buddy_student FOREIGN KEY (school_id_number, student_id) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE;");
-            } catch (Exception $e) {}
-            try {
-                $pdo->exec("ALTER TABLE sm_ai_warnings ADD CONSTRAINT fk_ai_warnings_student FOREIGN KEY (school_id_number, student_id) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE;");
-            } catch (Exception $e) {}
-            try {
-                $pdo->exec("ALTER TABLE sm_issue_lists ADD CONSTRAINT fk_issue_student FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE;");
-            } catch (Exception $e) {}
-            try {
-                $pdo->exec("ALTER TABLE sm_subjects ADD CONSTRAINT fk_subjects_teacher FOREIGN KEY (school_id_number, teacher_id_number) REFERENCES sm_teachers (school_id_number, id_number) ON DELETE CASCADE;");
-            } catch (Exception $e) {}
-            try {
-                $pdo->exec("ALTER TABLE sm_teacher_attendances ADD CONSTRAINT fk_attendance_teacher FOREIGN KEY (school_id_number, teacher_id_number) REFERENCES sm_teachers (school_id_number, id_number) ON DELETE CASCADE;");
-            } catch (Exception $e) {}
+            // Step 6: Create new composite unique keys for email collision avoidance
+            $pdo->exec("ALTER TABLE sm_students ADD UNIQUE INDEX IF NOT EXISTS email_idx (school_id_number, email)");
+            $migratedTables[] = 'sm_students_email_idx';
+            $pdo->exec("ALTER TABLE sm_teachers ADD UNIQUE INDEX IF NOT EXISTS email_idx (school_id_number, email)");
+            $migratedTables[] = 'sm_teachers_email_idx';
+            $pdo->exec("ALTER TABLE sm_parents ADD UNIQUE INDEX IF NOT EXISTS email_idx (school_id_number, email)");
+            $migratedTables[] = 'sm_parents_email_idx';
+            $pdo->exec("ALTER TABLE sm_moderators ADD UNIQUE INDEX IF NOT EXISTS email_idx (school_id_number, email)");
+            $migratedTables[] = 'sm_moderators_email_idx';
 
-            $pdo->exec("SET FOREIGN_KEY_CHECKS = 1;");
-            
-            $pdo->prepare("INSERT INTO `sm_global_settings` (`setting_key`, `setting_value`) VALUES ('migration_composite_keys', 'completed')")->execute();
+            $pdo->exec("SET FOREIGN_KEY_CHECKS = 1");
+            $pdo->commit();
+
+            // Step 7: Recreate referencing foreign keys with composite mappings
+            $pdo->exec("ALTER TABLE sm_students DROP FOREIGN KEY IF EXISTS fk_student_parent");
+            $pdo->exec("ALTER TABLE sm_students ADD FOREIGN KEY (school_id_number, parent_id_number) REFERENCES sm_parents (school_id_number, id_number) ON DELETE SET NULL");
+            $migratedTables[] = 'fk_student_parent_new';
+
+            $pdo->exec("ALTER TABLE sm_results DROP FOREIGN KEY IF EXISTS fk_results_student");
+            $pdo->exec("ALTER TABLE sm_results ADD FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE");
+            $migratedTables[] = 'fk_results_student_new';
+
+            $pdo->exec("ALTER TABLE sm_cbt_started DROP FOREIGN KEY IF EXISTS fk_cbt_started_student");
+            $pdo->exec("ALTER TABLE sm_cbt_started ADD FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE");
+            $migratedTables[] = 'fk_cbt_started_student_new';
+
+            $pdo->exec("ALTER TABLE sm_cbt_submitted DROP FOREIGN KEY IF EXISTS fk_cbt_submitted_student");
+            $pdo->exec("ALTER TABLE sm_cbt_submitted ADD FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE");
+            $migratedTables[] = 'fk_cbt_submitted_student_new';
+
+            $pdo->exec("ALTER TABLE sm_submitted_homework_lists DROP FOREIGN KEY IF EXISTS fk_homework_submitted_student");
+            $pdo->exec("ALTER TABLE sm_submitted_homework_lists ADD FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE");
+            $migratedTables[] = 'fk_homework_submitted_student_new';
+
+            $pdo->exec("ALTER TABLE sm_student_attendances DROP FOREIGN KEY IF EXISTS fk_attendance_student");
+            $pdo->exec("ALTER TABLE sm_student_attendances ADD FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE");
+            $migratedTables[] = 'fk_attendance_student_new';
+
+            $pdo->exec("ALTER TABLE sm_fee_payment_lists DROP FOREIGN KEY IF EXISTS fk_fee_payment_student");
+            $pdo->exec("ALTER TABLE sm_fee_payment_lists ADD FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE");
+            $migratedTables[] = 'fk_fee_payment_student_new';
+
+            $pdo->exec("ALTER TABLE sm_online_pre_fee_payment_lists DROP FOREIGN KEY IF EXISTS fk_pre_fee_payment_student");
+            $pdo->exec("ALTER TABLE sm_online_pre_fee_payment_lists ADD FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE");
+            $migratedTables[] = 'fk_pre_fee_payment_student_new';
+
+            $pdo->exec("ALTER TABLE sm_ai_study_buddy_logs DROP FOREIGN KEY IF EXISTS fk_ai_buddy_student");
+            $pdo->exec("ALTER TABLE sm_ai_study_buddy_logs ADD FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE");
+            $migratedTables[] = 'fk_ai_buddy_student_new';
+
+            $pdo->exec("ALTER TABLE sm_ai_warnings DROP FOREIGN KEY IF EXISTS fk_ai_warnings_student");
+            $pdo->exec("ALTER TABLE sm_ai_warnings ADD FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE");
+            $migratedTables[] = 'fk_ai_warnings_student_new';
+
+            $pdo->exec("ALTER TABLE sm_issue_lists DROP FOREIGN KEY IF EXISTS fk_issue_student");
+            $pdo->exec("ALTER TABLE sm_issue_lists ADD FOREIGN KEY (school_id_number, admission_number) REFERENCES sm_students (school_id_number, admission_number) ON DELETE CASCADE");
+            $migratedTables[] = 'fk_issue_student_new';
+
+            $pdo->exec("ALTER TABLE sm_subjects DROP FOREIGN KEY IF EXISTS fk_subjects_teacher");
+            $pdo->exec("ALTER TABLE sm_subjects ADD FOREIGN KEY (school_id_number, id_number) REFERENCES sm_teachers (school_id_number, id_number) ON DELETE CASCADE");
+            $migratedTables[] = 'fk_subjects_teacher_new';
+
+            $pdo->exec("ALTER TABLE sm_teacher_attendances DROP FOREIGN KEY IF EXISTS fk_attendance_teacher");
+            $pdo->exec("ALTER TABLE sm_teacher_attendances ADD FOREIGN KEY (school_id_number, id_number) REFERENCES sm_teachers (school_id_number, id_number) ON DELETE CASCADE");
+            $migratedTables[] = 'fk_attendance_teacher_new';
+
+            // Mark migration as completed
+            $pdo->prepare("INSERT INTO `sm_global_settings` (`setting_key`, `setting_value`) VALUES ('migration_composite_keys', 'completed') ON DUPLICATE KEY UPDATE `setting_value` = 'completed'")->execute();
         } catch (Exception $e) {
-            $pdo->exec("SET FOREIGN_KEY_CHECKS = 1;");
+            // Rollback on any error
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $pdo->exec("SET FOREIGN_KEY_CHECKS = 1");
             // Log the error to a local file for diagnosis
             file_put_contents(dirname(__DIR__) . '/migration_error.txt', date('Y-m-d H:i:s') . ' Error: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
         }

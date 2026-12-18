@@ -662,7 +662,21 @@ if (!function_exists('lm_safe_redirect')) {
         $target = str_replace(array("\r", "\n", "\0"), '', $target);
 
         $safe = 'index.php';
-        if ($target !== '' && !preg_match('#^[a-z][a-z0-9+.\-]*:#i', $target) && strpos($target, '//') !== 0) {
+        // Block all URL schemes including dangerous ones (javascript:, data:, vbscript:, etc.)
+        // Also block protocol-relative URLs (//example.com) and any URL with a scheme
+        $blockedSchemes = array('javascript', 'data', 'vbscript', 'file', 'ftp', 'mailto', 'tel');
+        $hasScheme = false;
+        foreach ($blockedSchemes as $scheme) {
+            if (stripos($target, $scheme . ':') === 0) {
+                $hasScheme = true;
+                break;
+            }
+        }
+        // Also check for any other scheme pattern (letter followed by :)
+        if (!$hasScheme && preg_match('#^[a-z][a-z0-9+.\-]*:#i', $target)) {
+            $hasScheme = true;
+        }
+        if ($target !== '' && !$hasScheme && strpos($target, '//') !== 0) {
             $safe = $target;
         }
 

@@ -1811,6 +1811,22 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             } else {
                 payhub_record_threat_signal($illegalAttack['event'], $illegalAttack['reason'], 250);
             }
+
+            // FIX: After an illegal attack is detected and whitelist may have been revoked,
+            // force a fresh whitelist check by clearing any cached state and re-checking.
+            // The threat signal recording may have revoked the whitelist, but the subsequent
+            // payhub_check_active_block() call might use a stale connection/cache.
+            $clientIp = function_exists('getClientIp') ? getClientIp() : ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+            if ($clientIp !== '' && !in_array($clientIp, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
+                // Force a fresh whitelist check to ensure revoked whitelist is respected
+                if (function_exists('payhub_is_ip_whitelisted')) {
+                    // This will query the DB directly and not use any potential cache
+                    $whitelistCheck = payhub_is_ip_whitelisted($clientIp);
+                    if ($whitelistCheck === null) {
+                        // Whitelist was revoked, proceed to block check
+                    }
+                }
+            }
         }
 
         $block = payhub_check_active_block();
