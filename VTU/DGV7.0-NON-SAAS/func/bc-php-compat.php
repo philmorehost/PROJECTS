@@ -48,10 +48,24 @@ set_error_handler(function ($errno, $errstr, $errfile, $errline) {
 
 // ── Custom exception handler (Legacy-Safe) ────────────────────────────────────
 set_exception_handler(function ($e) {
-    $short_file = str_replace(dirname(__DIR__), '', $e->getFile());
-    $log_msg = '[DGV-EXCEPTION] ' . $e->getMessage() . ' in ' . $short_file . ':' . $e->getLine();
+    $root = dirname(__DIR__);
+    $short_file = str_replace($root, '', $e->getFile());
+    $message = preg_replace('/[\r\n\t]+/', ' ', (string)$e->getMessage());
+    $request_path = (string)parse_url((string)($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+    $request_path = preg_replace('/[\r\n\t]+/', '', $request_path);
+    $log_msg = '[DGV-EXCEPTION] ' . get_class($e) . ': ' . $message . ' in ' . $short_file . ':' . $e->getLine()
+        . ' request=' . strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'CLI')) . ' ' . ($request_path ?: '-');
+    $trace_lines = [];
+    foreach (array_slice($e->getTrace(), 0, 50) as $index => $frame) {
+        $frame_file = isset($frame['file']) ? str_replace($root, '', (string)$frame['file']) : '[internal]';
+        $frame_line = isset($frame['line']) ? ':' . (int)$frame['line'] : '';
+        $frame_call = (string)($frame['class'] ?? '') . (string)($frame['type'] ?? '') . (string)($frame['function'] ?? '');
+        $trace_lines[] = '#' . $index . ' ' . $frame_file . $frame_line . ($frame_call !== '' ? ' ' . $frame_call . '()' : '');
+    }
+    if (count($e->getTrace()) > 50) $trace_lines[] = '[trace truncated after 50 frames]';
+    $full_log = $log_msg . ($trace_lines ? "\n" . implode("\n", $trace_lines) : '');
     error_log($log_msg);
-    @file_put_contents(dirname(__DIR__) . '/logs/php_errors.log', '[' . gmdate('Y-m-d H:i:s') . ' UTC] ' . $log_msg . "\n", FILE_APPEND | LOCK_EX);
+    @file_put_contents($root . '/logs/php_errors.log', '[' . gmdate('Y-m-d H:i:s') . " UTC] " . $full_log . "\n", FILE_APPEND | LOCK_EX);
     $alert_sent = bc_error_alert_send('exception', get_class($e) . ': ' . $e->getMessage(), $e->getFile(), $e->getLine(), dirname(__DIR__), 'vendor_admin');
 
     // Detect if client expects JSON or if it's an API route

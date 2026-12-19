@@ -5,8 +5,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     if (is_file(__DIR__ . "/../func/bc-promo-ads.php")) {
         include_once(__DIR__ . "/../func/bc-promo-ads.php");
     }
-    include_once("../func/bc-mail-queue.php");
-    include_once("../func/email-design.php");
+    include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
     if(isset($_POST["update-key"])){
         $api_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["api-id"])));
@@ -94,14 +93,19 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $val_1 = mysqli_real_escape_string($connection_server, $_GET['val_1']);
         $current_status = mysqli_real_escape_string($connection_server, $_GET['current_status']);
         $new_status = $current_status == 1 ? 0 : 1;
+        $vid = (int)$get_logged_admin_details["id"];
+        $info_q = @mysqli_query($connection_server, "SELECT s.val_4, p.product_name FROM sas_smart_parameter_values s LEFT JOIN sas_products p ON p.id=s.product_id WHERE s.vendor_id='$vid' AND s.product_id='$product_id' AND s.val_1='$val_1' AND s.api_id='$api_id' LIMIT 1");
+        $info_r = $info_q ? mysqli_fetch_assoc($info_q) : null;
+        $item_lbl = 'Corporate Data — ' . trim(strtoupper((string)($info_r['product_name'] ?? '')) . ' ' . ((string)($info_r['val_4'] ?? '') !== '' ? $info_r['val_4'] : strtoupper($val_1)));
 
         $account_level_tables = ["sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values"];
 
         foreach ($account_level_tables as $table) {
-            $update_sql = "UPDATE `$table` SET `status` = '$new_status' WHERE `vendor_id`='".$get_logged_admin_details["id"]."' AND `api_id`='$api_id' AND `product_id`='$product_id' AND `val_1`='$val_1'";
+            $update_sql = "UPDATE `$table` SET `status` = '$new_status' WHERE `vendor_id`='$vid' AND `api_id`='$api_id' AND `product_id`='$product_id' AND `val_1`='$val_1'";
             mysqli_query($connection_server, $update_sql);
         }
 
+        bc_pricing_notify_status($connection_server, $vid, 'cg-data', $item_lbl, ($new_status === 1));
         $_SESSION["product_purchase_response"] = "Product status updated successfully.";
         header("Location: CorporateData.php");
         exit();
@@ -117,6 +121,11 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $api_price_array = $_POST["api-price"];
         $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
         if(count($api_id_array) == count($product_id_array)){
+            $vid = (int)$get_logged_admin_details["id"];
+            $all_type_apis = [];
+            $aq_all = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='$vid' AND api_type='cg-data'");
+            if ($aq_all) { while ($ar = mysqli_fetch_assoc($aq_all)) $all_type_apis[] = (int)$ar['id']; }
+            $before_snap = bc_pricing_snapshot_params($connection_server, $vid, $all_type_apis, $product_id_array, 'plan_price');
             foreach($api_id_array as $index => $api_id){
                 $api_id = $api_id_array[$index];
                 $product_id = $product_id_array[$index];
@@ -153,6 +162,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                     }
                 }
             }
+            bc_pricing_diff_and_notify($connection_server, $vid, 'cg-data', $before_snap, $all_type_apis, $product_id_array, 'plan_price');
             //Price Updated Successfully
             $json_response_array = array("desc" => "Price Updated Successfully");
             $json_response_encode = json_encode($json_response_array,true);

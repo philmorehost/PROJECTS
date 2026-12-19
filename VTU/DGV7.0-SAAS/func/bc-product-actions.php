@@ -1,10 +1,12 @@
 <?php
 require_once __DIR__ . "/bc-gateway-plan-parser.php";
+require_once __DIR__ . "/bc-pricing-notifications.php";
 
 function handle_product_actions($connection_server, $get_logged_admin_details) {
     if (isset($_POST["enable-product"]) || isset($_POST["disable-product"]) || isset($_POST["delete-product"])) {
         $product_name = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["product-name"]))));
         $product_type = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["product-type"]))));
+        $vid = (int)($get_logged_admin_details["id"] ?? 0);
 
         $response_message = "";
 
@@ -14,11 +16,18 @@ function handle_product_actions($connection_server, $get_logged_admin_details) {
 
         if (empty($response_message)) {
             $status_table_name = "sas_" . str_replace('-', '_', $product_type) . "_status";
+            $meta = bc_pricing_notify_service_meta($product_type);
+            $item_label = $meta['label'] . ' (' . strtoupper($product_name) . ')';
 
             if (isset($_POST["enable-product"]) || isset($_POST["disable-product"])) {
                 $item_status = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["item-status"])));
                 if (is_numeric($item_status) && in_array($item_status, array("0", "1"))) {
-                    mysqli_query($connection_server, "UPDATE $status_table_name SET status='$item_status' WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_name='$product_name'");
+                    $prev_q = @mysqli_query($connection_server, "SELECT status FROM $status_table_name WHERE vendor_id='$vid' && product_name='$product_name' LIMIT 1");
+                    $prev_row = $prev_q ? mysqli_fetch_assoc($prev_q) : null;
+                    mysqli_query($connection_server, "UPDATE $status_table_name SET status='$item_status' WHERE vendor_id='$vid' && product_name='$product_name'");
+                    if ($prev_row === null || (string)($prev_row['status'] ?? '') !== (string)$item_status) {
+                        bc_pricing_notify_status($connection_server, $vid, $product_type, $item_label, ($item_status === "1"));
+                    }
                     $response_message = "Product Updated Successfully";
                 } else {
                     $response_message = "Invalid Product Status";
@@ -27,24 +36,25 @@ function handle_product_actions($connection_server, $get_logged_admin_details) {
 
             if (isset($_POST["delete-product"])) {
                 $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
-                $select_product_details = mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_name='$product_name'");
+                $select_product_details = mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='$vid' && product_name='$product_name'");
                 if (mysqli_num_rows($select_product_details) == 1) {
                     $get_product_details = mysqli_fetch_array($select_product_details);
                     $product_id = $get_product_details["id"];
 
                     // Isolate deletion by finding API IDs for this specific product type
-                    $api_q = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && api_type='$product_type'");
+                    $api_q = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='$vid' && api_type='$product_type'");
                     $api_ids = [];
                     while($arow = mysqli_fetch_assoc($api_q)) $api_ids[] = $arow['id'];
 
-                    mysqli_query($connection_server, "DELETE FROM $status_table_name WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_name='$product_name'");
+                    mysqli_query($connection_server, "DELETE FROM $status_table_name WHERE vendor_id='$vid' && product_name='$product_name'");
 
                     if(!empty($api_ids)){
                         $api_list = implode(',', $api_ids);
                         foreach ($account_level_table_name_arrays as $account_level_table_name) {
-                            mysqli_query($connection_server, "DELETE FROM $account_level_table_name WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_id='$product_id' && api_id IN ($api_list)");
+                            mysqli_query($connection_server, "DELETE FROM $account_level_table_name WHERE vendor_id='$vid' && product_id='$product_id' && api_id IN ($api_list)");
                         }
                     }
+                    bc_pricing_notify_deleted($connection_server, $vid, $product_type, $item_label);
                     $response_message = "Product Deleted Successfully";
                 } else {
                     $response_message = "Product Details Not Found";
@@ -118,6 +128,7 @@ function install_product($connection_server, $get_logged_admin_details, $product
             $gateway_file_prefix = isset($gateway_file_prefix_overrides[$product_type]) ? $gateway_file_prefix_overrides[$product_type] : $product_type;
             $gateway_file_for_new_api = bc_gateway_resolve_file($gateway_file_prefix, $new_api_base_url);
 
+            $changed_products = array();
             foreach ($product_names_array as $product_name) {
                 $product_name = trim($product_name);
                 if (!in_array($product_name, $products_array)) {
@@ -126,12 +137,20 @@ function install_product($connection_server, $get_logged_admin_details, $product
 
                 $select_status_lists = mysqli_query($connection_server, "SELECT * FROM $status_table_name WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_name='$product_name'");
                 $old_api_id = null;
+                $old_status_val = null;
                 if (mysqli_num_rows($select_status_lists) == 0) {
                     mysqli_query($connection_server, "INSERT INTO $status_table_name (vendor_id, api_id, product_name, status) VALUES ('" . $get_logged_admin_details["id"] . "', '$api_id', '$product_name', '$item_status')");
+                    if ((string)$item_status === '1') {
+                        $changed_products[] = strtoupper($product_name);
+                    }
                 } else {
                     $existing_status_row = mysqli_fetch_array($select_status_lists);
                     $old_api_id = $existing_status_row["api_id"];
+                    $old_status_val = (string)($existing_status_row["status"] ?? '');
                     mysqli_query($connection_server, "UPDATE $status_table_name SET api_id='$api_id', status='$item_status' WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_name='$product_name'");
+                    if ($old_status_val !== (string)$item_status) {
+                        $changed_products[] = strtoupper($product_name);
+                    }
                 }
                 $is_provider_switch = ($old_api_id !== null && (string)$old_api_id !== (string)$api_id);
 
@@ -184,6 +203,12 @@ function install_product($connection_server, $get_logged_admin_details, $product
                         }
                     }
                 }
+            }
+            if (!empty($changed_products)) {
+                $meta = bc_pricing_notify_service_meta($product_type);
+                $changed_products = array_values(array_unique($changed_products));
+                $lbl = $meta['label'] . ' (' . implode(', ', $changed_products) . ')';
+                bc_pricing_notify_status($connection_server, (int)$get_logged_admin_details["id"], $product_type, $lbl, ((string)$item_status === '1'));
             }
             $response_message = "Product(s) Updated Successfully";
         } else {
@@ -245,9 +270,16 @@ function bc_data_admin_handle_requests($connection_server, $get_logged_admin_det
             $aid = $decoded['api_id'];
             $pid = $decoded['product_id'];
             $v1_esc = mysqli_real_escape_string($connection_server, $decoded['val_1']);
+            $plan_info_q = @mysqli_query($connection_server, "SELECT s.val_4, s.val_3, p.product_name FROM sas_smart_parameter_values s LEFT JOIN sas_products p ON p.id=s.product_id WHERE s.vendor_id='$vid' AND s.api_id='$aid' AND s.product_id='$pid' AND s.val_1='$v1_esc' LIMIT 1");
+            $plan_info = $plan_info_q ? mysqli_fetch_assoc($plan_info_q) : null;
             foreach ($pricing_tables as $tbl) {
                 mysqli_query($connection_server, "DELETE FROM $tbl WHERE vendor_id='$vid' AND api_id='$aid' AND product_id='$pid' AND val_1='$v1_esc'");
             }
+            $pname_lbl = strtoupper(trim((string)($plan_info['product_name'] ?? '')));
+            $v4_lbl = trim((string)($plan_info['val_4'] ?? ''));
+            $plan_lbl = trim($pname_lbl . ' ' . ($v4_lbl !== '' ? $v4_lbl : $decoded['val_1']));
+            if ($plan_lbl === '') $plan_lbl = $decoded['val_1'];
+            bc_pricing_notify_deleted($connection_server, $vid, $product_type, $plan_lbl);
             $_SESSION["product_purchase_response"] = "Data plan deleted successfully.";
         } else {
             $_SESSION["product_purchase_response"] = "Unable to delete data plan: invalid plan reference.";
@@ -276,6 +308,10 @@ function bc_data_admin_handle_requests($connection_server, $get_logged_admin_det
                 if ($row_deleted) {
                     $deleted_count++;
                 }
+            }
+            if ($deleted_count > 0) {
+                $meta = bc_pricing_notify_service_meta($product_type);
+                bc_pricing_notify_deleted($connection_server, $vid, $product_type, $meta['label'] . ' (' . $deleted_count . ' selected plan(s))');
             }
             $_SESSION["product_purchase_response"] = $deleted_count > 0
                 ? ($deleted_count . " selected data plan(s) deleted successfully.")
@@ -367,6 +403,8 @@ function bc_data_admin_handle_requests($connection_server, $get_logged_admin_det
             "sas_api_parameter_values"   => $api_price_esc,
         );
 
+        $before_manual_snap = bc_pricing_snapshot_params($connection_server, $vid, array($api_id), array($product_id), 'plan_price');
+
         if ($edit_mode) {
             $orig_api_id = (int)($_POST["orig-api-id"] ?? 0);
             $orig_product_id = (int)($_POST["orig-product-id"] ?? 0);
@@ -384,6 +422,7 @@ function bc_data_admin_handle_requests($connection_server, $get_logged_admin_det
                     return $finish($_SERVER["REQUEST_URI"] ?? $redirect_page);
                 }
             }
+            $before_manual_snap = bc_pricing_snapshot_params($connection_server, $vid, array($orig_api_id, $api_id), array($orig_product_id, $product_id), 'plan_price');
             foreach ($level_prices as $tbl => $price_esc) {
                 $chk = mysqli_query($connection_server, "SELECT 1 FROM $tbl WHERE vendor_id='$vid' AND api_id='$orig_api_id' AND product_id='$orig_product_id' AND val_1='$orig_code_esc' LIMIT 1");
                 if ($chk && mysqli_num_rows($chk) > 0) {
@@ -392,6 +431,7 @@ function bc_data_admin_handle_requests($connection_server, $get_logged_admin_det
                     mysqli_query($connection_server, "INSERT INTO $tbl (vendor_id, api_id, product_id, val_1, val_2, val_3, val_4, status) VALUES ('$vid', '$api_id', '$product_id', '$plan_code_esc', '$price_esc', '$days', '$plan_name_esc', '$status_esc')");
                 }
             }
+            bc_pricing_diff_and_notify($connection_server, $vid, $product_type, $before_manual_snap, array($api_id), array($product_id), 'plan_price');
             $_SESSION["product_purchase_response"] = "Data plan updated successfully.";
         } else {
             foreach ($level_prices as $tbl => $price_esc) {
@@ -402,6 +442,7 @@ function bc_data_admin_handle_requests($connection_server, $get_logged_admin_det
                     mysqli_query($connection_server, "INSERT INTO $tbl (vendor_id, api_id, product_id, val_1, val_2, val_3, val_4, status) VALUES ('$vid', '$api_id', '$product_id', '$plan_code_esc', '$price_esc', '$days', '$plan_name_esc', '$status_esc')");
                 }
             }
+            bc_pricing_diff_and_notify($connection_server, $vid, $product_type, $before_manual_snap, array($api_id), array($product_id), 'plan_price');
             $_SESSION["product_purchase_response"] = "Data plan added successfully.";
         }
 

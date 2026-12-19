@@ -4,6 +4,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 header('Content-Type: application/json');
 bc_secure_session_start();
 include("../func/bc-admin-config.php");
+include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
 if (!isset($_SESSION["admin_session"])) {
     echo json_encode(["success" => false, "message" => "Unauthorized"]);
@@ -62,6 +63,21 @@ $get_or_create_product_id = function($prod_name) use ($connection_server, $vid, 
 
 $count = 0;
 $saved_boards = [];
+
+$notify_mode = $is_percent_service ? 'discount_pct' : ($service_type === 'bulk-sms' ? 'unit_price' : 'plan_price');
+$existing_prod_ids = [];
+$all_pq = @mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vid'");
+if ($all_pq) {
+    while ($pr = mysqli_fetch_assoc($all_pq)) {
+        $existing_prod_ids[] = (int)$pr['id'];
+    }
+}
+$before_plan_snap = bc_pricing_snapshot_params($connection_server, (int)$vid, [(int)$api_id], $existing_prod_ids, $notify_mode);
+$extra_disc_changes = [];
+$before_dd_disc = ($service_type === 'dd-data' && function_exists('bc_dd_get_fetch_discounts')) ? bc_dd_get_fetch_discounts($connection_server, (int)$vid, $network) : null;
+$before_cable_disc = ($service_type === 'cable' && function_exists('bc_cable_get_fetch_discounts')) ? bc_cable_get_fetch_discounts($connection_server, (int)$vid, $network) : null;
+$before_exam_discs = [];
+
 foreach($plans as $plan){
     $plan_network = $network;
     if ($service_type === 'exam') {
@@ -118,15 +134,48 @@ foreach($plans as $plan){
 
 if ($service_type === 'dd-data' && (isset($data['smart_disc']) || isset($data['api_disc'])) && function_exists('bc_dd_save_fetch_discounts')) {
     bc_dd_save_fetch_discounts($connection_server, (int)$vid, $network, $data['smart_disc'] ?? 0, $data['api_disc'] ?? 0);
+    if ($before_dd_disc && function_exists('bc_dd_get_fetch_discounts')) {
+        $after_dd_disc = bc_dd_get_fetch_discounts($connection_server, (int)$vid, $network);
+        if (abs((float)$after_dd_disc['smart'] - (float)$before_dd_disc['smart']) >= 0.005) {
+            $extra_disc_changes[] = ['label' => strtoupper($network) . ' Direct Data Discount (Personal)', 'old' => bc_pricing_fmt_pct($before_dd_disc['smart']), 'new' => bc_pricing_fmt_pct($after_dd_disc['smart']), 'favorable' => ($after_dd_disc['smart'] > $before_dd_disc['smart'])];
+        }
+        if (abs((float)$after_dd_disc['api'] - (float)$before_dd_disc['api']) >= 0.005) {
+            $extra_disc_changes[] = ['label' => strtoupper($network) . ' Direct Data Discount (Business)', 'old' => bc_pricing_fmt_pct($before_dd_disc['api']), 'new' => bc_pricing_fmt_pct($after_dd_disc['api']), 'favorable' => ($after_dd_disc['api'] > $before_dd_disc['api'])];
+        }
+    }
 }
 if ($service_type === 'cable' && (isset($data['smart_disc']) || isset($data['api_disc'])) && function_exists('bc_cable_save_fetch_discounts')) {
     bc_cable_save_fetch_discounts($connection_server, (int)$vid, $network, $data['smart_disc'] ?? 0, $data['api_disc'] ?? 0);
+    if ($before_cable_disc && function_exists('bc_cable_get_fetch_discounts')) {
+        $after_cable_disc = bc_cable_get_fetch_discounts($connection_server, (int)$vid, $network);
+        if (abs((float)$after_cable_disc['smart'] - (float)$before_cable_disc['smart']) >= 0.005) {
+            $extra_disc_changes[] = ['label' => strtoupper($network) . ' Cable Discount (Personal)', 'old' => bc_pricing_fmt_pct($before_cable_disc['smart']), 'new' => bc_pricing_fmt_pct($after_cable_disc['smart']), 'favorable' => ($after_cable_disc['smart'] > $before_cable_disc['smart'])];
+        }
+        if (abs((float)$after_cable_disc['api'] - (float)$before_cable_disc['api']) >= 0.005) {
+            $extra_disc_changes[] = ['label' => strtoupper($network) . ' Cable Discount (Business)', 'old' => bc_pricing_fmt_pct($before_cable_disc['api']), 'new' => bc_pricing_fmt_pct($after_cable_disc['api']), 'favorable' => ($after_cable_disc['api'] > $before_cable_disc['api'])];
+        }
+    }
 }
 if ($service_type === 'exam' && (isset($data['smart_disc']) || isset($data['api_disc'])) && function_exists('bc_exam_save_fetch_discounts')) {
     $boards_to_save = !empty($saved_boards) ? array_keys($saved_boards) : (($network !== 'all') ? [$network] : []);
     foreach ($boards_to_save as $exam_board_name) {
+        $before_ed = function_exists('bc_exam_get_fetch_discounts') ? bc_exam_get_fetch_discounts($connection_server, (int)$vid, (string)$exam_board_name) : null;
         bc_exam_save_fetch_discounts($connection_server, (int)$vid, (string)$exam_board_name, $data['smart_disc'] ?? 0, $data['api_disc'] ?? 0);
+        if ($before_ed && function_exists('bc_exam_get_fetch_discounts')) {
+            $after_ed = bc_exam_get_fetch_discounts($connection_server, (int)$vid, (string)$exam_board_name);
+            if (abs((float)$after_ed['smart'] - (float)$before_ed['smart']) >= 0.005) {
+                $extra_disc_changes[] = ['label' => strtoupper((string)$exam_board_name) . ' Exam Discount (Personal)', 'old' => bc_pricing_fmt_pct($before_ed['smart']), 'new' => bc_pricing_fmt_pct($after_ed['smart']), 'favorable' => ($after_ed['smart'] > $before_ed['smart'])];
+            }
+            if (abs((float)$after_ed['api'] - (float)$before_ed['api']) >= 0.005) {
+                $extra_disc_changes[] = ['label' => strtoupper((string)$exam_board_name) . ' Exam Discount (Business)', 'old' => bc_pricing_fmt_pct($before_ed['api']), 'new' => bc_pricing_fmt_pct($after_ed['api']), 'favorable' => ($after_ed['api'] > $before_ed['api'])];
+            }
+        }
     }
+}
+
+$after_prod_ids = array_values(array_unique(array_merge($existing_prod_ids, array_values($product_id_cache))));
+if ($service_type !== '') {
+    bc_pricing_diff_and_notify($connection_server, (int)$vid, (string)$service_type, $before_plan_snap, [(int)$api_id], $after_prod_ids, $notify_mode, $extra_disc_changes);
 }
 
 $target_label = !empty($saved_boards) ? implode(', ', $saved_boards) : strtoupper($network);

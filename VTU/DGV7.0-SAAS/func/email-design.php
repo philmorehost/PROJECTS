@@ -234,37 +234,168 @@ function bc_wallet_notice_email($params) {
 }
 
 /**
- * §46 — pricing change notification email.
+ * §46 — pricing, discount & service availability notification email.
+ * Accepts either an associative $params array or the legacy positional args.
  */
-function bc_pricing_change_email($product_name, $action, $old_price = null, $new_price = null, $data_size = null, $validity = null, $status_label = null) {
-    $firstname = '{firstname}';
-    $greeting = 'Hello ' . htmlspecialchars($firstname, ENT_QUOTES, 'UTF-8') . ',';
+function bc_pricing_change_email($product_name_or_params, $action = 'price', $old_price = null, $new_price = null, $data_size = null, $validity = null, $status_label = null) {
+    $params = is_array($product_name_or_params) ? $product_name_or_params : array(
+        'product_name' => (string)$product_name_or_params,
+        'action' => (string)$action,
+        'old_price' => $old_price,
+        'new_price' => $new_price,
+        'data_size' => $data_size,
+        'validity' => $validity,
+        'status_label' => $status_label,
+    );
 
-    $product_details = "";
-    if ($data_size && $validity) {
-        $product_details = " " . htmlspecialchars($data_size, ENT_QUOTES, 'UTF-8') . " " . htmlspecialchars($validity, ENT_QUOTES, 'UTF-8');
+    $service_name = trim((string)($params['service'] ?? $params['product_name'] ?? 'Service'));
+    if ($service_name === '') $service_name = 'Service';
+    $item_name = trim((string)($params['item'] ?? ''));
+    $data_size_s = trim((string)($params['data_size'] ?? ''));
+    $validity_s = trim((string)($params['validity'] ?? ''));
+    $legacy_suffix = trim($data_size_s . ($validity_s !== '' ? ' ' . $validity_s : ''));
+    $display_target = $item_name !== ''
+        ? $item_name
+        : ($legacy_suffix !== '' ? $service_name . ' (' . $legacy_suffix . ')' : $service_name);
+
+    $raw_action = strtolower(trim((string)($params['action'] ?? 'price')));
+    $raw_status = strtolower(trim((string)($params['status_label'] ?? '')));
+    if ($raw_action === 'status') {
+        if (strpos($raw_status, 'disabl') !== false || strpos($raw_status, 'unavail') !== false || strpos($raw_status, 'off') !== false) {
+            $kind = 'disabled';
+        } elseif (strpos($raw_status, 'delet') !== false || strpos($raw_status, 'remov') !== false) {
+            $kind = 'deleted';
+        } else {
+            $kind = 'enabled';
+        }
+    } elseif (in_array($raw_action, array('disabled', 'disable', 'enabled', 'enable', 'deleted', 'delete'), true)) {
+        $kind = (strpos($raw_action, 'disabl') === 0) ? 'disabled' : ((strpos($raw_action, 'delet') === 0) ? 'deleted' : 'enabled');
+    } else {
+        $kind = 'price';
     }
 
-    $subject = 'Price Update: ' . htmlspecialchars($product_name, ENT_QUOTES, 'UTF-8') . $product_details;
-    $summary = 'We have updated the pricing and details for <strong>' . htmlspecialchars($product_name, ENT_QUOTES, 'UTF-8') . $product_details . '</strong>.';
+    $greeting = 'Hello {firstname},';
+    $target_e = htmlspecialchars($display_target, ENT_QUOTES, 'UTF-8');
+    $service_e = htmlspecialchars($service_name, ENT_QUOTES, 'UTF-8');
+    $custom_note = trim((string)($params['note'] ?? ''));
 
-    if ($action === 'status') {
-        $status_msg = ($status_label) ? " has been " . htmlspecialchars($status_label, ENT_QUOTES, 'UTF-8') : " has been updated.";
-        $summary = 'The <strong>' . htmlspecialchars($product_name, ENT_QUOTES, 'UTF-8') . $product_details . '</strong>' . $status_msg . '.';
-        $subject = 'Service Update: ' . htmlspecialchars($product_name, ENT_QUOTES, 'UTF-8') . $product_details . $status_msg;
+    if ($kind === 'disabled') {
+        $badge_label = 'TEMPORARILY UNAVAILABLE';
+        $card_bg = '#fef2f2';
+        $card_border = '#fecaca';
+        $accent_color = '#b91c1c';
+        $pill_bg = '#fee2e2';
+        $headline = $target_e . ' is Temporarily Disabled';
+        $subject = 'Service Notice: ' . $display_target . ' Temporarily Unavailable';
+        $summary_html = 'Please be informed that <strong>' . $target_e . '</strong> is currently unavailable and has been temporarily disabled by the administrator. It will be re-enabled again as soon as service is restored by our upstream provider. We apologize for any inconvenience.';
+        $preheader_txt = $display_target . ' is temporarily disabled and will be restored once our upstream provider resumes service.';
+    } elseif ($kind === 'enabled') {
+        $badge_label = 'SERVICE AVAILABLE';
+        $card_bg = '#f0fdf4';
+        $card_border = '#bbf7d0';
+        $accent_color = '#15803d';
+        $pill_bg = '#dcfce7';
+        $headline = $target_e . ' is Now Available';
+        $subject = 'Service Restored: ' . $display_target . ' is Now Available';
+        $summary_html = 'Good news! <strong>' . $target_e . '</strong> has been enabled by the administrator and is now available for immediate purchase on your dashboard and mobile app.';
+        $preheader_txt = $display_target . ' is now enabled and available on your dashboard.';
+    } elseif ($kind === 'deleted') {
+        $badge_label = 'CATALOG UPDATE';
+        $card_bg = '#fffbeb';
+        $card_border = '#fde68a';
+        $accent_color = '#b45309';
+        $pill_bg = '#fef3c7';
+        $headline = $target_e . ' Discontinued';
+        $subject = 'Service Update: ' . $display_target . ' Removed';
+        $summary_html = 'Please note that <strong>' . $target_e . '</strong> has been removed from our active catalog by the administrator. Please check your dashboard for available alternative packages.';
+        $preheader_txt = $display_target . ' has been removed from our active service catalog.';
+    } else {
+        $badge_label = 'PRICING & DISCOUNTS UPDATED';
+        $card_bg = '#eff6ff';
+        $card_border = '#bfdbfe';
+        $accent_color = '#1d4ed8';
+        $pill_bg = '#dbeafe';
+        $headline = $service_e . ' Pricing Update';
+        $subject = 'Pricing & Discount Update: ' . $display_target;
+        $summary_html = 'We have updated the pricing and discount rates for <strong>' . $target_e . '</strong>. Please review the updated details below before placing your next order.';
+        $preheader_txt = 'Updated pricing and discount rates for ' . $display_target . '. Check the latest rates on your dashboard.';
     }
 
-    $body = '<p style="margin:0 0 10px 0;color:#0f172a;font-size:15px;font-weight:700;">' . $greeting . '</p>'
-        . '<p style="margin:0 0 18px 0;color:#475569;font-size:14.5px;line-height:1.55;">' . $summary . '</p>';
-
-    if ($old_price !== null && $new_price !== null) {
-        $body .= '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:0 0 18px 0;">'
-            . '<tr><td style="padding:10px 16px;border-bottom:1px solid #eef2f7;color:#64748b;font-size:13px;">Old Price</td><td align="right" style="padding:10px 16px;border-bottom:1px solid #eef2f7;color:#0f172a;font-size:13.5px;font-weight:600;">' . htmlspecialchars($old_price, ENT_QUOTES, 'UTF-8') . '</td></tr>'
-            . '<tr><td style="padding:10px 16px;color:#64748b;font-size:13px;">New Price</td><td align="right" style="padding:10px 16px;color:#0f172a;font-size:13.5px;font-weight:600;">' . htmlspecialchars($new_price, ENT_QUOTES, 'UTF-8') . '</td></tr>'
-46            . '</table>';
+    $changes = is_array($params['changes'] ?? null) ? $params['changes'] : array();
+    if (empty($changes) && ($params['old_price'] ?? null) !== null && ($params['new_price'] ?? null) !== null) {
+        $changes[] = array(
+            'label' => $display_target,
+            'old' => (string)$params['old_price'],
+            'new' => (string)$params['new_price'],
+        );
     }
 
-    $body .= '<p style="margin:0;color:#64748b;font-size:12.5px;line-height:1.5;">Check your dashboard for the latest pricing and service updates.</p>';
+    $rows_html = '';
+    if (!empty($changes)) {
+        $max_rows = 15;
+        $shown = array_slice($changes, 0, $max_rows);
+        $extra_count = max(0, count($changes) - count($shown)) + max(0, (int)($params['extra_count'] ?? 0));
+        $rows_html .= '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:0 0 18px 0;">'
+            . '<tr>'
+            . '<td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;font-family:Arial,Helvetica,sans-serif;">Item / Tier</td>'
+            . '<td align="right" style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;font-family:Arial,Helvetica,sans-serif;">Previous</td>'
+            . '<td align="right" style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;font-family:Arial,Helvetica,sans-serif;">New Rate</td>'
+            . '</tr>';
+        $shown_count = count($shown);
+        foreach ($shown as $idx => $ch) {
+            if (!is_array($ch)) continue;
+            $lbl = htmlspecialchars((string)($ch['label'] ?? $display_target), ENT_QUOTES, 'UTF-8');
+            $old_v = htmlspecialchars((string)($ch['old'] ?? '-'), ENT_QUOTES, 'UTF-8');
+            $new_v = htmlspecialchars((string)($ch['new'] ?? '-'), ENT_QUOTES, 'UTF-8');
+            $border_css = ($idx < $shown_count - 1 || $extra_count > 0) ? 'border-bottom:1px solid #eef2f7;' : '';
+            $new_color = !empty($ch['favorable']) ? '#15803d' : '#0f172a';
+            $rows_html .= '<tr>'
+                . '<td style="padding:10px 14px;' . $border_css . 'color:#0f172a;font-size:13px;font-weight:600;font-family:Arial,Helvetica,sans-serif;vertical-align:top;word-break:break-word;">' . $lbl . '</td>'
+                . '<td align="right" style="padding:10px 14px;' . $border_css . 'color:#64748b;font-size:12.5px;font-family:Arial,Helvetica,sans-serif;vertical-align:top;white-space:nowrap;">' . $old_v . '</td>'
+                . '<td align="right" style="padding:10px 14px;' . $border_css . 'color:' . $new_color . ';font-size:13px;font-weight:700;font-family:Arial,Helvetica,sans-serif;vertical-align:top;white-space:nowrap;">' . $new_v . '</td>'
+                . '</tr>';
+        }
+        if ($extra_count > 0) {
+            $rows_html .= '<tr><td colspan="3" style="padding:10px 14px;color:#475569;font-size:12.5px;font-family:Arial,Helvetica,sans-serif;text-align:center;">+ ' . (int)$extra_count . ' more item(s) updated. View the full live schedule on your dashboard.</td></tr>';
+        }
+        $rows_html .= '</table>';
+    }
+
+    $note_html = '';
+    if ($custom_note !== '') {
+        $note_html = '<p style="margin:0 0 16px 0;padding:10px 14px;background-color:#f8fafc;border-left:3px solid ' . $accent_color . ';color:#334155;font-size:13px;line-height:1.5;font-family:Arial,Helvetica,sans-serif;">' . htmlspecialchars($custom_note, ENT_QUOTES, 'UTF-8') . '</p>';
+    }
+
+    $cta_html = '';
+    $cta_url = trim((string)($params['cta_url'] ?? ''));
+    if ($cta_url === '') {
+        $brand_host = bc_email_brand()['host'] ?? '';
+        if ($brand_host !== '') {
+            $cta_path = trim((string)($params['web_path'] ?? '/web/Dashboard.php'));
+            if ($cta_path === '' || $cta_path[0] !== '/') $cta_path = '/' . $cta_path;
+            $cta_url = 'https://' . $brand_host . $cta_path;
+        }
+    }
+    if ($cta_url !== '' && preg_match('/^https?:\/\//i', $cta_url)) {
+        $cta_label = trim((string)($params['cta_label'] ?? ($kind === 'price' ? 'View Live Pricing' : 'Open Dashboard')));
+        $cta_url_e = htmlspecialchars($cta_url, ENT_QUOTES, 'UTF-8');
+        $cta_label_e = htmlspecialchars($cta_label, ENT_QUOTES, 'UTF-8');
+        $cta_html = '<table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;"><tr><td align="center" style="border-radius:8px;background-color:' . $accent_color . ';"><a href="' . $cta_url_e . '" style="display:inline-block;padding:11px 22px;color:#ffffff;font-size:13.5px;font-weight:700;text-decoration:none;font-family:Arial,Helvetica,sans-serif;">' . $cta_label_e . '</a></td></tr></table>';
+    }
+
+    $preheader = htmlspecialchars($preheader_txt, ENT_QUOTES, 'UTF-8');
+    $body = '<span style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;overflow:hidden;mso-hide:all;">' . $preheader . '</span>'
+        . '<p style="margin:0 0 10px 0;color:#0f172a;font-size:15px;font-weight:700;">' . $greeting . '</p>'
+        . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:' . $card_bg . ';border:1px solid ' . $card_border . ';border-radius:12px;margin:0 0 18px 0;">'
+        . '<tr><td style="padding:18px 18px;text-align:center;">'
+        . '<span style="display:inline-block;padding:4px 12px;background-color:' . $pill_bg . ';color:' . $accent_color . ';border-radius:999px;font-size:11px;font-weight:700;letter-spacing:1px;font-family:Arial,Helvetica,sans-serif;">' . $badge_label . '</span>'
+        . '<div style="margin-top:10px;color:#0f172a;font-size:19px;font-weight:800;letter-spacing:-0.2px;font-family:Arial,Helvetica,sans-serif;">' . $headline . '</div>'
+        . '</td></tr></table>'
+        . '<p style="margin:0 0 18px 0;color:#475569;font-size:14.5px;line-height:1.6;">' . $summary_html . '</p>'
+        . $rows_html
+        . $note_html
+        . $cta_html
+        . '<p style="margin:0;color:#64748b;font-size:12.5px;line-height:1.5;">You are receiving this service notification because you have an active account with us. Log in to your dashboard or mobile app anytime for real-time rates and availability.</p>';
 
     return array('subject' => $subject, 'body' => $body);
 }

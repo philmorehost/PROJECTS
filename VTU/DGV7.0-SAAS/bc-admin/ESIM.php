@@ -8,13 +8,21 @@ include_once(__DIR__ . "/../func/bc-fintech-platnova.php");
 include_once(__DIR__ . "/../func/bc-fintech-services.php");
 require_once __DIR__ . '/../func/bc-service-provider-routing.php';
 require_once __DIR__ . '/../func/bc-paid-security.php';
+include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
 $vid = (int)$get_logged_admin_details['id'];
 bc_paid_otp_dispatch($get_logged_admin_details, 'admin', ['service_provider_route']);
 
 if (isset($_POST['save-service-route'])) {
+    $old_route = bc_service_route_provider($vid, 'esim');
     $_POST['route_service'] = 'esim';
     $error = bc_service_route_save($get_logged_admin_details, $_POST);
+    if ($error === '') {
+        $new_route = bc_service_route_provider($vid, 'esim');
+        if ($old_route !== $new_route && ($old_route === '' || $new_route === '')) {
+            bc_pricing_notify_status($connection_server, $vid, 'esim', 'Travel eSIM Service', ($new_route !== ''));
+        }
+    }
     $message = $error === '' ? 'eSIM request route saved. Existing orders are unchanged.' : $error;
     bc_paid_reply($error === '', $message);
     $_SESSION['product_purchase_response'] = $message;
@@ -31,11 +39,17 @@ if (isset($_POST['toggle_esim_service'])) {
         status TINYINT(1) DEFAULT 1,
         UNIQUE KEY vendor_service (vendor_id, service_name)
     )");
-    $exists_q = mysqli_query($connection_server, "SELECT id FROM sas_service_control WHERE vendor_id='$vid' AND service_name='esim' LIMIT 1");
+    $exists_q = mysqli_query($connection_server, "SELECT id, status FROM sas_service_control WHERE vendor_id='$vid' AND service_name='esim' LIMIT 1");
+    $prev_status = null;
     if ($exists_q && mysqli_num_rows($exists_q) > 0) {
+        $er = mysqli_fetch_assoc($exists_q);
+        $prev_status = (int)$er['status'];
         mysqli_query($connection_server, "UPDATE sas_service_control SET status='$new_status' WHERE vendor_id='$vid' AND service_name='esim'");
     } else {
         mysqli_query($connection_server, "INSERT INTO sas_service_control (vendor_id, service_name, status) VALUES ('$vid', 'esim', '$new_status')");
+    }
+    if ($prev_status === null || $prev_status !== $new_status) {
+        bc_pricing_notify_status($connection_server, $vid, 'esim', 'Travel eSIM Service', ($new_status === 1));
     }
     $_SESSION['product_purchase_response'] = $new_status === 1 ? 'Travel eSIM service enabled for users.' : 'Travel eSIM service disabled for users.';
     header('Location: ESIM.php');

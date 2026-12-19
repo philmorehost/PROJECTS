@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-admin-config.php");
+    include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
     if(isset($_GET["action"]) && isset($_GET["product_id"]) && isset($_GET["val_1"]) && isset($_GET["api_id"])){
         $action = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["action"])));
@@ -9,18 +10,24 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $val_1 = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["val_1"])));
         $api_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["api_id"])));
         $pricing_tables = ['sas_smart_parameter_values', 'sas_agent_parameter_values', 'sas_api_parameter_values'];
+        $vid = (int)$get_logged_admin_details["id"];
+        $info_q = @mysqli_query($connection_server, "SELECT s.val_4, p.product_name FROM sas_smart_parameter_values s LEFT JOIN sas_products p ON p.id=s.product_id WHERE s.vendor_id='$vid' AND s.product_id='$product_id' AND s.val_1='$val_1' AND s.api_id='$api_id' LIMIT 1");
+        $info_r = $info_q ? mysqli_fetch_assoc($info_q) : null;
+        $item_lbl = 'Cable TV — ' . trim(strtoupper((string)($info_r['product_name'] ?? '')) . ' ' . ((string)($info_r['val_4'] ?? '') !== '' ? $info_r['val_4'] : strtoupper($val_1)));
 
         if($action == "enable" || $action == "disable"){
             $new_status = ($action == "enable") ? 1 : 0;
             foreach($pricing_tables as $table){
-                mysqli_query($connection_server, "UPDATE $table SET status='$new_status' WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
+                mysqli_query($connection_server, "UPDATE $table SET status='$new_status' WHERE vendor_id='$vid' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
             }
+            bc_pricing_notify_status($connection_server, $vid, 'cable', $item_lbl, ($new_status === 1));
             $_SESSION["product_purchase_response"] = "Package status updated successfully.";
 
         } elseif($action == "delete"){
             foreach($pricing_tables as $table){
-                mysqli_query($connection_server, "DELETE FROM $table WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
+                mysqli_query($connection_server, "DELETE FROM $table WHERE vendor_id='$vid' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
             }
+            bc_pricing_notify_deleted($connection_server, $vid, 'cable', $item_lbl);
             $_SESSION["product_purchase_response"] = "Package deleted successfully.";
 
         } else {
@@ -133,6 +140,17 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $api_price_array = $_POST["api-price"];
         $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
         if(count($api_id_array) == count($product_id_array)){
+            $vid = (int)$get_logged_admin_details["id"];
+            $all_type_apis = [];
+            $aq_all = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='$vid' AND api_type='cable'");
+            if ($aq_all) { while ($ar = mysqli_fetch_assoc($aq_all)) $all_type_apis[] = (int)$ar['id']; }
+            $before_snap = bc_pricing_snapshot_params($connection_server, $vid, $all_type_apis, $product_id_array, 'plan_price');
+            $before_c_disc = [];
+            if (function_exists('bc_cable_get_fetch_discounts')) {
+                foreach (['dstv', 'gotv', 'startimes', 'showmax'] as $c_prov) {
+                    $before_c_disc[$c_prov] = bc_cable_get_fetch_discounts($connection_server, $vid, $c_prov);
+                }
+            }
         	foreach($api_id_array as $index => $api_id){
         		$api_id = $api_id_array[$index];
         		$product_id = $product_id_array[$index];
@@ -170,6 +188,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 }
         	}
             //Price Updated Successfully
+            $extra_disc_changes = [];
             if (function_exists('bc_cable_save_fetch_discounts') && isset($_POST['cable_smart_disc']) && is_array($_POST['cable_smart_disc'])) {
                 $posted_smart_disc = $_POST['cable_smart_disc'];
                 $posted_api_disc = (isset($_POST['cable_api_disc']) && is_array($_POST['cable_api_disc'])) ? $_POST['cable_api_disc'] : [];
@@ -177,14 +196,24 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                     if (isset($posted_smart_disc[$c_prov]) || isset($posted_api_disc[$c_prov])) {
                         bc_cable_save_fetch_discounts(
                             $connection_server,
-                            (int)$get_logged_admin_details["id"],
+                            $vid,
                             $c_prov,
                             $posted_smart_disc[$c_prov] ?? 0,
                             $posted_api_disc[$c_prov] ?? 0
                         );
+                        if (isset($before_c_disc[$c_prov]) && function_exists('bc_cable_get_fetch_discounts')) {
+                            $after_cd = bc_cable_get_fetch_discounts($connection_server, $vid, $c_prov);
+                            if (abs((float)$after_cd['smart'] - (float)$before_c_disc[$c_prov]['smart']) >= 0.005) {
+                                $extra_disc_changes[] = ['label' => strtoupper($c_prov) . ' Cable Discount (Personal)', 'old' => bc_pricing_fmt_pct($before_c_disc[$c_prov]['smart']), 'new' => bc_pricing_fmt_pct($after_cd['smart']), 'favorable' => ($after_cd['smart'] > $before_c_disc[$c_prov]['smart'])];
+                            }
+                            if (abs((float)$after_cd['api'] - (float)$before_c_disc[$c_prov]['api']) >= 0.005) {
+                                $extra_disc_changes[] = ['label' => strtoupper($c_prov) . ' Cable Discount (Business)', 'old' => bc_pricing_fmt_pct($before_c_disc[$c_prov]['api']), 'new' => bc_pricing_fmt_pct($after_cd['api']), 'favorable' => ($after_cd['api'] > $before_c_disc[$c_prov]['api'])];
+                            }
+                        }
                     }
                 }
             }
+            bc_pricing_diff_and_notify($connection_server, $vid, 'cable', $before_snap, $all_type_apis, $product_id_array, 'plan_price', $extra_disc_changes);
             $json_response_array = array("desc" => "Price Updated Successfully");
         	$json_response_encode = json_encode($json_response_array,true);
         }else{

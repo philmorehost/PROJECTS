@@ -133,7 +133,8 @@ unlink($log_file);
 
 $tables = file_get_contents(__DIR__ . '/../func/bc-tables.php');
 kyc_autoheal_assert('canonical vendor table includes KYC policy with disabled default', strpos($tables, 'force_kyc TINYINT(1) NOT NULL DEFAULT 0') !== false, true);
-kyc_autoheal_assert('schema version is advanced for installer migration', strpos($tables, "2026.12.18-kyc-policy-1") !== false, true);
+preg_match("/define\('BC_TABLES_VERSION',\s*'([^']+)'\)/", $tables, $ver_m);
+kyc_autoheal_assert('schema version is advanced for installer migration', !empty($ver_m[1]) && version_compare($ver_m[1], '2026.12.18-kyc-policy-1', '>='), true);
 $standalone_tables = file_get_contents(__DIR__ . '/../../DGV7.0-NON-SAAS/func/bc-tables.php');
 kyc_autoheal_assert('standalone vendor schema includes the same KYC policy default', strpos($standalone_tables, 'force_kyc TINYINT(1) NOT NULL DEFAULT 0') !== false, true);
 $standalone_kyc = file_get_contents(__DIR__ . '/../../DGV7.0-NON-SAAS/func/bc-kyc-enforcement.php');

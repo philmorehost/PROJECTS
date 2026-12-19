@@ -1,7 +1,8 @@
 <?php
 require_once __DIR__ . '/../func/bc-secure-session.php';
- bc_secure_session_start();
+bc_secure_session_start();
 include("../func/bc-admin-config.php");
+include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
 if (isset($_POST["update-key"])) {
     $api_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["api-id"])));
@@ -79,6 +80,11 @@ if (isset($_POST["update-price"])) {
     $api_price_array = $_POST["api-price"];
     $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
     if (count($api_id_array) == count($product_id_array)) {
+        $vid = (int)$get_logged_admin_details["id"];
+        $all_type_apis = [];
+        $aq_all = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='$vid' AND api_type='betting'");
+        if ($aq_all) { while ($ar = mysqli_fetch_assoc($aq_all)) $all_type_apis[] = (int)$ar['id']; }
+        $before_snap = bc_pricing_snapshot_params($connection_server, $vid, $all_type_apis, $product_id_array, 'discount_pct');
         foreach ($api_id_array as $index => $api_id) {
             $api_id = $api_id_array[$index];
             $product_id = $product_id_array[$index];
@@ -113,6 +119,7 @@ if (isset($_POST["update-price"])) {
                 }
             }
         }
+        bc_pricing_diff_and_notify($connection_server, $vid, 'betting', $before_snap, $all_type_apis, $product_id_array, 'discount_pct');
         //Price Updated Successfully
         $json_response_array = array("desc" => "Price Updated Successfully");
         $json_response_encode = json_encode($json_response_array, true);

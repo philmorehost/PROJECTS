@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-admin-config.php");
+    include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
     if(isset($_GET["action"]) && isset($_GET["product_id"]) && isset($_GET["val_1"]) && isset($_GET["api_id"])){
         $action = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["action"])));
@@ -9,18 +10,24 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $val_1 = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["val_1"])));
         $api_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["api_id"])));
         $pricing_tables = ['sas_smart_parameter_values', 'sas_agent_parameter_values', 'sas_api_parameter_values'];
+        $vid = (int)$get_logged_admin_details["id"];
+        $pq = @mysqli_query($connection_server, "SELECT product_name FROM sas_products WHERE vendor_id='$vid' AND id='$product_id' LIMIT 1");
+        $pname = ($pq && ($pr = mysqli_fetch_assoc($pq))) ? strtoupper(trim((string)$pr['product_name'])) : '';
+        $item_lbl = 'Print Data Card — ' . trim($pname . ' ' . strtoupper($val_1));
     
         if($action == "enable" || $action == "disable"){
             $new_status = ($action == "enable") ? 1 : 0;
             foreach($pricing_tables as $table){
-                mysqli_query($connection_server, "UPDATE $table SET status='$new_status' WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
+                mysqli_query($connection_server, "UPDATE $table SET status='$new_status' WHERE vendor_id='$vid' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
             }
+            bc_pricing_notify_status($connection_server, $vid, 'datacard', $item_lbl, ($new_status === 1));
             $_SESSION["product_purchase_response"] = "Package status updated successfully.";
     
         } elseif($action == "delete"){
             foreach($pricing_tables as $table){
-                mysqli_query($connection_server, "DELETE FROM $table WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
+                mysqli_query($connection_server, "DELETE FROM $table WHERE vendor_id='$vid' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
             }
+            bc_pricing_notify_deleted($connection_server, $vid, 'datacard', $item_lbl);
             $_SESSION["product_purchase_response"] = "Package deleted successfully.";
     
         } else {
@@ -113,6 +120,11 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $api_price_array = $_POST["api-price"];
         $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
         if(count($api_id_array) == count($product_id_array)){
+            $vid = (int)$get_logged_admin_details["id"];
+            $all_type_apis = [];
+            $aq_all = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='$vid' AND api_type='datacard'");
+            if ($aq_all) { while ($ar = mysqli_fetch_assoc($aq_all)) $all_type_apis[] = (int)$ar['id']; }
+            $before_snap = bc_pricing_snapshot_params($connection_server, $vid, $all_type_apis, $product_id_array, 'plan_price');
             foreach($api_id_array as $index => $api_id){
                 $api_id = $api_id_array[$index];
                 $product_id = $product_id_array[$index];
@@ -148,6 +160,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                     }
                 }
             }
+            bc_pricing_diff_and_notify($connection_server, $vid, 'datacard', $before_snap, $all_type_apis, $product_id_array, 'plan_price');
             //Price Updated Successfully
             $json_response_array = array("desc" => "Price Updated Successfully");
             $json_response_encode = json_encode($json_response_array,true);

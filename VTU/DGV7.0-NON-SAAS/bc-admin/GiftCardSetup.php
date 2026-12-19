@@ -3,6 +3,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include("../func/bc-giftcard-func.php");
+include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
 $vid = (int)$get_logged_admin_details['id'];
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') bc_validate_csrf(true);
@@ -89,6 +90,9 @@ if (isset($_POST['action']) && $_POST['action'] == 'bulk_install') {
         }
     }
 
+    if ($success_count > 0) {
+        bc_pricing_notify_status($connection_server, $vid, 'gift-card', $success_count . ' Gift Card Product(s)', true);
+    }
     header('Content-Type: application/json');
     echo json_encode(['status' => ($success_count > 0 ? 'success' : 'error'), 'count' => $success_count, 'installed_ids' => $installed_pids, 'errors' => $errors]);
     exit;
@@ -121,6 +125,8 @@ if (isset($_POST['action']) && $_POST['action'] == 'install') {
                 ON DUPLICATE KEY UPDATE product_name='$name', logo_url='$logo', category_id='$cat_id', category_name='$cat_name', description='$desc', redemption_instructions='$instr', status=1";
 
         if (mysqli_query($connection_server, $sql)) {
+            $raw_name = trim((string)($product['productName'] ?? $product['product_name'] ?? ('Gift Card #' . $pid)));
+            bc_pricing_notify_status($connection_server, $vid, 'gift-card', $raw_name, true);
             echo json_encode(['status' => 'success', 'product_id' => $pid]);
         } else {
             echo json_encode(['status' => 'error', 'message' => mysqli_error($connection_server)]);

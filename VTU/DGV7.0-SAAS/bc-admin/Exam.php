@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-admin-config.php");
+    include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
         
     if(isset($_POST["update-key"])){
         $api_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["api-id"])));
@@ -88,6 +89,17 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $api_price_array = $_POST["api-price"];
         $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
         if(count($api_id_array) == count($product_id_array)){
+            $vid = (int)$get_logged_admin_details["id"];
+            $all_type_apis = [];
+            $aq_all = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='$vid' AND api_type='exam'");
+            if ($aq_all) { while ($ar = mysqli_fetch_assoc($aq_all)) $all_type_apis[] = (int)$ar['id']; }
+            $before_snap = bc_pricing_snapshot_params($connection_server, $vid, $all_type_apis, $product_id_array, 'plan_price');
+            $before_e_disc = [];
+            if (function_exists('bc_exam_get_fetch_discounts')) {
+                foreach (['waec', 'neco', 'nabteb', 'jamb', 'nbais', 'examinify'] as $e_board) {
+                    $before_e_disc[$e_board] = bc_exam_get_fetch_discounts($connection_server, $vid, $e_board);
+                }
+            }
             foreach($api_id_array as $index => $api_id){
                 $api_id = $api_id_array[$index];
                 $product_id = $product_id_array[$index];
@@ -124,6 +136,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 }
             }
             //Price Updated Successfully
+            $extra_disc_changes = [];
             if (function_exists('bc_exam_save_fetch_discounts') && isset($_POST['exam_smart_disc']) && is_array($_POST['exam_smart_disc'])) {
                 $posted_smart_disc = $_POST['exam_smart_disc'];
                 $posted_api_disc = (isset($_POST['exam_api_disc']) && is_array($_POST['exam_api_disc'])) ? $_POST['exam_api_disc'] : [];
@@ -131,14 +144,24 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                     if (isset($posted_smart_disc[$e_board]) || isset($posted_api_disc[$e_board])) {
                         bc_exam_save_fetch_discounts(
                             $connection_server,
-                            (int)$get_logged_admin_details["id"],
+                            $vid,
                             $e_board,
                             $posted_smart_disc[$e_board] ?? 0,
                             $posted_api_disc[$e_board] ?? 0
                         );
+                        if (isset($before_e_disc[$e_board]) && function_exists('bc_exam_get_fetch_discounts')) {
+                            $after_ed = bc_exam_get_fetch_discounts($connection_server, $vid, $e_board);
+                            if (abs((float)$after_ed['smart'] - (float)$before_e_disc[$e_board]['smart']) >= 0.005) {
+                                $extra_disc_changes[] = ['label' => strtoupper($e_board) . ' Exam Discount (Personal)', 'old' => bc_pricing_fmt_pct($before_e_disc[$e_board]['smart']), 'new' => bc_pricing_fmt_pct($after_ed['smart']), 'favorable' => ($after_ed['smart'] > $before_e_disc[$e_board]['smart'])];
+                            }
+                            if (abs((float)$after_ed['api'] - (float)$before_e_disc[$e_board]['api']) >= 0.005) {
+                                $extra_disc_changes[] = ['label' => strtoupper($e_board) . ' Exam Discount (Business)', 'old' => bc_pricing_fmt_pct($before_e_disc[$e_board]['api']), 'new' => bc_pricing_fmt_pct($after_ed['api']), 'favorable' => ($after_ed['api'] > $before_e_disc[$e_board]['api'])];
+                            }
+                        }
                     }
                 }
             }
+            bc_pricing_diff_and_notify($connection_server, $vid, 'exam', $before_snap, $all_type_apis, $product_id_array, 'plan_price', $extra_disc_changes);
             $json_response_array = array("desc" => "Price Updated Successfully");
             $json_response_encode = json_encode($json_response_array,true);
         }else{
