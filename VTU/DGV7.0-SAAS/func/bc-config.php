@@ -404,6 +404,13 @@ if ($connection_server) {
         $_SESSION['migrations_completed_version'] = SYSTEM_VERSION;
     }
 
+    // Ensure schema version auto-heal also tracks BC_TABLES_VERSION once per session
+    // even when legacy SYSTEM_VERSION ('6.9.11-ai') was already recorded.
+    if (($_SESSION['bc_schema_version_checked'] ?? '') !== '2026.12.19-fresh-install-1') {
+        include_once(__DIR__ . "/bc-tables.php");
+        $_SESSION['bc_schema_version_checked'] = defined('BC_TABLES_VERSION') ? BC_TABLES_VERSION : '2026.12.19-fresh-install-1';
+    }
+
     // Per-vendor template seeding must happen if not already done in this session
     // (We don't want to skip this globally because each vendor needs their own rows)
     $vendor_id_for_seed = (int)resolveVendorID();

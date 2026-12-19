@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-admin-config.php");
+include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
 $crypto_array = array("ngn", "usd", "gbp", "cad", "eur", "btc", "eth", "doge", "usdt", "usdc", "sol", "ada", "trx");
 $telecoms_array = array("mtn", "airtel", "glo", "9mobile");
@@ -54,10 +55,16 @@ if (isset($_POST["update-product"])) {
         if (in_array($product_name, $products_array)) {
             if (is_numeric($product_status) && in_array($product_status, array("0", "1"))) {
                 $select_product_lists = mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_name='$product_name'");
+                $prev_p_status = null;
                 if (mysqli_num_rows($select_product_lists) == 0) {
                     mysqli_query($connection_server, "INSERT INTO sas_products (vendor_id, product_name, status) VALUES ('" . $get_logged_admin_details["id"] . "', '$product_name', '$product_status')");
                 } else {
+                    $pr_row = mysqli_fetch_assoc($select_product_lists);
+                    $prev_p_status = (string)($pr_row['status'] ?? '');
                     mysqli_query($connection_server, "UPDATE sas_products SET status='$product_status' WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_name='$product_name'");
+                }
+                if ($prev_p_status === null || $prev_p_status !== (string)$product_status) {
+                    bc_pricing_notify_status($connection_server, (int)$get_logged_admin_details["id"], 'all', strtoupper($product_name) . ' Product', ((string)$product_status === '1'));
                 }
                 //Product Status Updated Successfully
                 $json_response_array = array("desc" => "Product Status Updated Successfully");

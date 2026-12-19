@@ -6,6 +6,7 @@ include_once(__DIR__ . "/../func/bc-fintech-api-access.php");
 include_once(__DIR__ . "/../func/bc-promo-ads.php");
 require_once __DIR__.'/../func/bc-service-provider-routing.php';
 require_once __DIR__.'/../func/bc-paid-security.php';
+include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 bc_paid_otp_dispatch($get_logged_admin_details,'admin',['service_provider_route']);
 if(isset($_POST['save-service-route'])){
     $error=bc_service_route_save($get_logged_admin_details,$_POST);
@@ -242,11 +243,25 @@ if (isset($_POST['toggle_service'])) {
             bc_promo_ads_set_config($connection_server, $vid, $next_mode, (int)$cur_cfg['active_ad_id']);
         }
     } else {
-        $existing = mysqli_query($connection_server, "SELECT id FROM sas_service_control WHERE vendor_id='$vid' AND service_name='$service_name' LIMIT 1");
+        $prev_status = null;
+        $existing = mysqli_query($connection_server, "SELECT id, status FROM sas_service_control WHERE vendor_id='$vid' AND service_name='$service_name' LIMIT 1");
         if ($existing && mysqli_num_rows($existing) > 0) {
+            $ex_row = mysqli_fetch_assoc($existing);
+            $prev_status = (int)($ex_row['status'] ?? 1);
             mysqli_query($connection_server, "UPDATE sas_service_control SET status=$status WHERE vendor_id='$vid' AND service_name='$service_name'");
         } else {
+            $prev_status = 1;
             mysqli_query($connection_server, "INSERT INTO sas_service_control (vendor_id, service_name, status) VALUES ('$vid', '$service_name', $status)");
+        }
+        $notifiable_services = [
+            'data', 'sme-data', 'cg-data', 'shared-data', 'dd-data',
+            'airtime', 'intl_airtime', 'cable', 'electric', 'betting', 'exam', 'bulk_sms',
+            'data_card', 'print_data', 'print_airtime', 'print_cable', 'print_electric',
+            'print_exam', 'print_betting', 'recharge_card',
+            'virtual_card', 'gift_card', 'esim', 'nin_card', 'bvn_verify'
+        ];
+        if (in_array($service_name, $notifiable_services, true) && $prev_status !== $status) {
+            bc_pricing_notify_status($connection_server, $vid, $service_name, '', ($status === 1));
         }
     }
 

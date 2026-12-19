@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-admin-config.php");
+    include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 	
 	if(isset($_POST["update-identity-provider"])){
         $allowed_providers = ["monnify", "dojah", "qoreid", "smileid", "localhost"];
@@ -75,8 +76,20 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $nin_fee       = (float)$_POST["nin_card_fee"];
         $nin_fee_agent = $nin_fee;
         $nin_fee_api   = (float)$_POST["nin_card_fee_api"];
-        $vid = $get_logged_admin_details['id'];
+        $vid = (int)$get_logged_admin_details['id'];
+        $old_nin = (float)($get_logged_admin_details['nin_card_fee'] ?? 0);
+        $old_nin_api = (float)($get_logged_admin_details['nin_card_fee_api'] ?? 0);
         mysqli_query($connection_server, "UPDATE sas_vendors SET nin_card_fee='$nin_fee', nin_card_fee_agent='$nin_fee_agent', nin_card_fee_api='$nin_fee_api' WHERE id='$vid'");
+        $changes = [];
+        if (abs($nin_fee - $old_nin) >= 0.005) {
+            $changes[] = ['label' => 'NIN Slip Fee (Personal)', 'old' => bc_pricing_fmt_ngn($old_nin), 'new' => bc_pricing_fmt_ngn($nin_fee), 'favorable' => ($nin_fee < $old_nin)];
+        }
+        if (abs($nin_fee_api - $old_nin_api) >= 0.005) {
+            $changes[] = ['label' => 'NIN Slip Fee (Business)', 'old' => bc_pricing_fmt_ngn($old_nin_api), 'new' => bc_pricing_fmt_ngn($nin_fee_api), 'favorable' => ($nin_fee_api < $old_nin_api)];
+        }
+        if (!empty($changes)) {
+            bc_pricing_notify_changes($connection_server, $vid, 'nin_card', $changes);
+        }
         $_SESSION["product_purchase_response"] = "NIN Card pricing updated successfully.";
         header("Location: IdentityAPI.php");
         exit();
@@ -88,8 +101,20 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $bvn_fee       = (float)$_POST["bvn_verify_fee"];
         $bvn_fee_agent = $bvn_fee;
         $bvn_fee_api   = (float)$_POST["bvn_verify_fee_api"];
-        $vid = $get_logged_admin_details['id'];
+        $vid = (int)$get_logged_admin_details['id'];
+        $old_bvn = (float)($get_logged_admin_details['bvn_verify_fee'] ?? 0);
+        $old_bvn_api = (float)($get_logged_admin_details['bvn_verify_fee_api'] ?? 0);
         mysqli_query($connection_server, "UPDATE sas_vendors SET bvn_verify_fee='$bvn_fee', bvn_verify_fee_agent='$bvn_fee_agent', bvn_verify_fee_api='$bvn_fee_api' WHERE id='$vid'");
+        $changes = [];
+        if (abs($bvn_fee - $old_bvn) >= 0.005) {
+            $changes[] = ['label' => 'BVN Verification Fee (Personal)', 'old' => bc_pricing_fmt_ngn($old_bvn), 'new' => bc_pricing_fmt_ngn($bvn_fee), 'favorable' => ($bvn_fee < $old_bvn)];
+        }
+        if (abs($bvn_fee_api - $old_bvn_api) >= 0.005) {
+            $changes[] = ['label' => 'BVN Verification Fee (Business)', 'old' => bc_pricing_fmt_ngn($old_bvn_api), 'new' => bc_pricing_fmt_ngn($bvn_fee_api), 'favorable' => ($bvn_fee_api < $old_bvn_api)];
+        }
+        if (!empty($changes)) {
+            bc_pricing_notify_changes($connection_server, $vid, 'bvn_verify', $changes);
+        }
         $_SESSION["product_purchase_response"] = "BVN Verification pricing updated successfully.";
         header("Location: IdentityAPI.php");
         exit();

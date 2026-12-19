@@ -5,7 +5,7 @@ include("../func/bc-admin-config.php");
 if (is_file(__DIR__ . "/../func/bc-promo-ads.php")) {
     include_once(__DIR__ . "/../func/bc-promo-ads.php");
 }
-include_once("../func/bc-mail-queue.php"); include_once("../func/email-design.php");
+include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
 if (isset($_GET["action"]) && isset($_GET["product_id"]) && isset($_GET["val_1"]) && isset($_GET["api_id"])) {
     $action = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["action"])));
@@ -13,29 +13,24 @@ if (isset($_GET["action"]) && isset($_GET["product_id"]) && isset($_GET["val_1"]
     $val_1 = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["val_1"])));
     $api_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["api_id"])));
     $pricing_tables = ['sas_smart_parameter_values', 'sas_agent_parameter_values', 'sas_api_parameter_values'];
+    $vid = (int)$get_logged_admin_details["id"];
+    $info_q = @mysqli_query($connection_server, "SELECT s.val_4, p.product_name FROM sas_smart_parameter_values s LEFT JOIN sas_products p ON p.id=s.product_id WHERE s.vendor_id='$vid' AND s.product_id='$product_id' AND s.val_1='$val_1' AND s.api_id='$api_id' LIMIT 1");
+    $info_r = $info_q ? mysqli_fetch_assoc($info_q) : null;
+    $item_lbl = 'Shared Data — ' . trim(strtoupper((string)($info_r['product_name'] ?? '')) . ' ' . ((string)($info_r['val_4'] ?? '') !== '' ? $info_r['val_4'] : strtoupper($val_1)));
 
     if ($action == "enable" || $action == "disable") {
         $new_status = ($action == "enable") ? 1 : 0;
         foreach ($pricing_tables as $table) {
-            mysqli_query($connection_server, "UPDATE $table SET status='$new_status' WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
+            mysqli_query($connection_server, "UPDATE $table SET status='$new_status' WHERE vendor_id='$vid' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
         }
-        // Build product details for email - val_1 contains code like "3gb"
-        $data_size = $val_1;
-        $status_label = ($new_status == 1) ? "Enabled" : "Disabled";
-        $email_content = bc_pricing_change_email("Shared Data", "status", null, null, $data_size, null, $status_label);
-        $recipients = bc_resolve_campaign_recipients($connection_server, $get_logged_admin_details["id"], "active", 0);
-        bc_enqueue_mail_campaign($connection_server, $get_logged_admin_details["id"], $email_content["subject"], $email_content["body"], $recipients, "pricing-change");
+        bc_pricing_notify_status($connection_server, $vid, 'shared-data', $item_lbl, ($new_status === 1));
         $_SESSION["product_purchase_response"] = "Package status updated successfully.";
 
     } elseif ($action == "delete") {
         foreach ($pricing_tables as $table) {
-            mysqli_query($connection_server, "DELETE FROM $table WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
+            mysqli_query($connection_server, "DELETE FROM $table WHERE vendor_id='$vid' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
         }
-        $data_size = $val_1;
-        $status_label = "Deleted";
-        $email_content = bc_pricing_change_email("Shared Data", "delete", null, null, $data_size, null, $status_label);
-        $recipients = bc_resolve_campaign_recipients($connection_server, $get_logged_admin_details["id"], "active", 0);
-        bc_enqueue_mail_campaign($connection_server, $get_logged_admin_details["id"], $email_content["subject"], $email_content["body"], $recipients, "pricing-change");
+        bc_pricing_notify_deleted($connection_server, $vid, 'shared-data', $item_lbl);
         $_SESSION["product_purchase_response"] = "Package deleted successfully.";
 
     } else {
@@ -136,6 +131,11 @@ if (isset($_POST["update-price"])) {
     $api_price_array = $_POST["api-price"];
     $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
     if (count($api_id_array) == count($product_id_array)) {
+        $vid = (int)$get_logged_admin_details["id"];
+        $all_type_apis = [];
+        $aq_all = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='$vid' AND api_type='shared-data'");
+        if ($aq_all) { while ($ar = mysqli_fetch_assoc($aq_all)) $all_type_apis[] = (int)$ar['id']; }
+        $before_snap = bc_pricing_snapshot_params($connection_server, $vid, $all_type_apis, $product_id_array, 'plan_price');
         foreach ($api_id_array as $index => $api_id) {
             $api_id = $api_id_array[$index];
             $product_id = $product_id_array[$index];
@@ -172,13 +172,7 @@ if (isset($_POST["update-price"])) {
                 }
             }
         }
-        // Send email notification for price change
-        $data_size = $product_code_1;
-        $validity = $product_days;
-        $status_label = "Price Updated";
-        $email_content = bc_pricing_change_email("Shared Data", "price", null, null, $data_size, $validity, $status_label);
-        $recipients = bc_resolve_campaign_recipients($connection_server, $get_logged_admin_details["id"], "active", 0);
-        bc_enqueue_mail_campaign($connection_server, $get_logged_admin_details["id"], $email_content["subject"], $email_content["body"], $recipients, "pricing-change");
+        bc_pricing_diff_and_notify($connection_server, $vid, 'shared-data', $before_snap, $all_type_apis, $product_id_array, 'plan_price');
         //Price Updated Successfully
         $json_response_array = array("desc" => "Price Updated Successfully");
         $json_response_encode = json_encode($json_response_array, true);

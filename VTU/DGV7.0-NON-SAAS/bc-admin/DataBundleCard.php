@@ -3,6 +3,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-admin-config.php");
     include_once("../func/bc-func.php");
+    include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
     $service_type = mysqli_real_escape_string($connection_server, $_GET["type"] ?? 'data');
     $service_titles = ["data" => "Data Bundle", "airtime" => "Airtime", "cable" => "Cable TV", "electric" => "Electricity", "exam" => "Exam Pins", "betting" => "Betting"];
@@ -106,16 +107,32 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $plan_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["id"])));
         $current_status = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["status"])));
         $new_status = ($current_status == 1) ? 0 : 1;
+        $vid = (int)$get_logged_admin_details["id"];
+        $pq = @mysqli_query($connection_server, "SELECT dp.plan_code, dp.service_type, p.product_name FROM sas_databundle_plans dp LEFT JOIN sas_products p ON p.id=dp.product_id WHERE dp.vendor_id='$vid' AND dp.id='$plan_id' LIMIT 1");
+        $pr = $pq ? mysqli_fetch_assoc($pq) : null;
 
-        mysqli_query($connection_server, "UPDATE sas_databundle_plans SET status='$new_status' WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$plan_id'");
+        mysqli_query($connection_server, "UPDATE sas_databundle_plans SET status='$new_status' WHERE vendor_id='$vid' && id='$plan_id'");
+        if ($pr) {
+            $st_key = 'print_' . strtolower(trim((string)($pr['service_type'] ?? $service_type)));
+            $lbl = ($service_titles[$pr['service_type'] ?? $service_type] ?? 'Print Hub') . ' — ' . trim(strtoupper((string)($pr['product_name'] ?? '')) . ' ' . (string)($pr['plan_code'] ?? ''));
+            bc_pricing_notify_status($connection_server, $vid, $st_key, $lbl, ($new_status === 1));
+        }
         header("Location: DataBundleCard.php?type=$service_type");
         exit();
     }
 
     if(isset($_GET["action"]) && $_GET["action"] == "delete-plan" && isset($_GET["id"])){
         $plan_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["id"])));
+        $vid = (int)$get_logged_admin_details["id"];
+        $pq = @mysqli_query($connection_server, "SELECT dp.plan_code, dp.service_type, p.product_name FROM sas_databundle_plans dp LEFT JOIN sas_products p ON p.id=dp.product_id WHERE dp.vendor_id='$vid' AND dp.id='$plan_id' LIMIT 1");
+        $pr = $pq ? mysqli_fetch_assoc($pq) : null;
 
-        mysqli_query($connection_server, "DELETE FROM sas_databundle_plans WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$plan_id'");
+        mysqli_query($connection_server, "DELETE FROM sas_databundle_plans WHERE vendor_id='$vid' && id='$plan_id'");
+        if ($pr) {
+            $st_key = 'print_' . strtolower(trim((string)($pr['service_type'] ?? $service_type)));
+            $lbl = ($service_titles[$pr['service_type'] ?? $service_type] ?? 'Print Hub') . ' — ' . trim(strtoupper((string)($pr['product_name'] ?? '')) . ' ' . (string)($pr['plan_code'] ?? ''));
+            bc_pricing_notify_deleted($connection_server, $vid, $st_key, $lbl);
+        }
         $_SESSION["product_purchase_response"] = "Plan deleted successfully.";
         header("Location: DataBundleCard.php?type=$service_type");
         exit();
@@ -142,6 +159,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
 
     if(isset($_POST["add-epin-plan"])){
+        $vid = (int)$get_logged_admin_details["id"];
         $s_type = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["service_type"])));
         $d_type = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["data_type"])));
         $network_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["network_id"])));
@@ -151,13 +169,33 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $price_agent = $price;
         $price_api = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["price_api"])));
 
-        $check = mysqli_query($connection_server, "SELECT * FROM sas_databundle_plans WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$network_id' && service_type='$s_type' && data_type='$d_type' && plan_code='$plan_code'");
+        $pq_n = @mysqli_query($connection_server, "SELECT product_name FROM sas_products WHERE id='$network_id' LIMIT 1");
+        $net_lbl = ($pq_n && ($pr_n = mysqli_fetch_assoc($pq_n))) ? strtoupper(trim((string)$pr_n['product_name'])) : '';
+        $plan_lbl = trim($net_lbl . ' ' . strtoupper($plan_code));
+        $st_key = 'print_' . strtolower($s_type);
+
+        $check = mysqli_query($connection_server, "SELECT * FROM sas_databundle_plans WHERE vendor_id='$vid' && product_id='$network_id' && service_type='$s_type' && data_type='$d_type' && plan_code='$plan_code'");
+        $changes = [];
         if(mysqli_num_rows($check) == 0){
-            mysqli_query($connection_server, "INSERT INTO sas_databundle_plans (vendor_id, product_id, service_type, data_type, plan_code, validity_days, price, price_agent, price_api, status) VALUES ('".$get_logged_admin_details["id"]."', '$network_id', '$s_type', '$d_type', '$plan_code', '$validity', '$price', '$price_agent', '$price_api', 1)");
+            mysqli_query($connection_server, "INSERT INTO sas_databundle_plans (vendor_id, product_id, service_type, data_type, plan_code, validity_days, price, price_agent, price_api, status) VALUES ('$vid', '$network_id', '$s_type', '$d_type', '$plan_code', '$validity', '$price', '$price_agent', '$price_api', 1)");
+            $changes[] = ['label' => $plan_lbl . ' (Personal)', 'old' => 'New Plan', 'new' => bc_pricing_fmt_ngn($price), 'favorable' => true];
+            $changes[] = ['label' => $plan_lbl . ' (Business)', 'old' => 'New Plan', 'new' => bc_pricing_fmt_ngn($price_api), 'favorable' => true];
             $_SESSION["product_purchase_response"] = "Plan added to EPIN list.";
         }else{
-            mysqli_query($connection_server, "UPDATE sas_databundle_plans SET validity_days='$validity', price='$price', price_agent='$price_agent', price_api='$price_api' WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$network_id' && service_type='$s_type' && data_type='$d_type' && plan_code='$plan_code'");
+            $old_row = mysqli_fetch_assoc($check);
+            $old_p = (float)($old_row['price'] ?? 0);
+            $old_a = (float)($old_row['price_api'] ?? 0);
+            mysqli_query($connection_server, "UPDATE sas_databundle_plans SET validity_days='$validity', price='$price', price_agent='$price_agent', price_api='$price_api' WHERE vendor_id='$vid' && product_id='$network_id' && service_type='$s_type' && data_type='$d_type' && plan_code='$plan_code'");
+            if (abs((float)$price - $old_p) >= 0.005) {
+                $changes[] = ['label' => $plan_lbl . ' (Personal)', 'old' => bc_pricing_fmt_ngn($old_p), 'new' => bc_pricing_fmt_ngn($price), 'favorable' => ((float)$price < $old_p)];
+            }
+            if (abs((float)$price_api - $old_a) >= 0.005) {
+                $changes[] = ['label' => $plan_lbl . ' (Business)', 'old' => bc_pricing_fmt_ngn($old_a), 'new' => bc_pricing_fmt_ngn($price_api), 'favorable' => ((float)$price_api < $old_a)];
+            }
             $_SESSION["product_purchase_response"] = "Plan updated in EPIN list.";
+        }
+        if (!empty($changes)) {
+            bc_pricing_notify_changes($connection_server, $vid, $st_key, $changes);
         }
         header("Location: DataBundleCard.php?type=$s_type");
         exit();

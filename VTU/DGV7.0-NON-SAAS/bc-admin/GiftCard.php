@@ -3,6 +3,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include("../func/bc-giftcard-func.php");
+include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
 $vid = $get_logged_admin_details['id'];
 
@@ -11,8 +12,20 @@ if (isset($_POST['action']) && $_POST['action'] == 'update_markup') {
     header('Content-Type: application/json');
     $pid = (int)$_POST['product_id'];
     $markup = (float)$_POST['markup'];
+    $old_q = @mysqli_query($connection_server, "SELECT product_name, vendor_markup FROM sas_vendor_giftcard_products WHERE vendor_id='$vid' AND reloadly_product_id='$pid' LIMIT 1");
+    $old_r = $old_q ? mysqli_fetch_assoc($old_q) : null;
     $sql = "UPDATE `sas_vendor_giftcard_products` SET vendor_markup='$markup' WHERE vendor_id='$vid' AND reloadly_product_id='$pid'";
     if (mysqli_query($connection_server, $sql)) {
+        if ($old_r && abs($markup - (float)$old_r['vendor_markup']) >= 0.005) {
+            $old_m = (float)$old_r['vendor_markup'];
+            $p_lbl = trim((string)($old_r['product_name'] ?? ('Gift Card #' . $pid)));
+            bc_pricing_notify_changes($connection_server, (int)$vid, 'gift-card', [[
+                'label' => $p_lbl . ' Markup',
+                'old' => bc_pricing_fmt_pct($old_m),
+                'new' => bc_pricing_fmt_pct($markup),
+                'favorable' => ($markup < $old_m),
+            ]]);
+        }
         echo json_encode(['status' => 'success', 'message' => 'Markup updated successfully!', 'product_id' => $pid, 'markup' => $markup]);
     } else {
         echo json_encode(['status' => 'error', 'message' => mysqli_error($connection_server)]);
@@ -25,7 +38,11 @@ if (isset($_POST['action']) && $_POST['action'] == 'toggle_status') {
     header('Content-Type: application/json');
     $pid = (int)($_POST['product_id'] ?? 0);
     $new_status = ((int)($_POST['status'] ?? 0) === 1) ? 1 : 0;
+    $pq = @mysqli_query($connection_server, "SELECT product_name FROM sas_vendor_giftcard_products WHERE vendor_id='$vid' AND reloadly_product_id='$pid' LIMIT 1");
+    $pr = $pq ? mysqli_fetch_assoc($pq) : null;
     if ($pid > 0 && mysqli_query($connection_server, "UPDATE `sas_vendor_giftcard_products` SET status=$new_status WHERE vendor_id='$vid' AND reloadly_product_id='$pid'")) {
+        $p_lbl = $pr ? trim((string)$pr['product_name']) : ('Gift Card #' . $pid);
+        bc_pricing_notify_status($connection_server, (int)$vid, 'gift-card', $p_lbl, ($new_status === 1));
         echo json_encode(['status' => 'success', 'product_id' => $pid, 'new_status' => $new_status]);
     } else {
         echo json_encode(['status' => 'error', 'message' => mysqli_error($connection_server) ?: 'Invalid product ID']);
@@ -37,7 +54,11 @@ if (isset($_POST['action']) && $_POST['action'] == 'toggle_status') {
 if (isset($_POST['action']) && $_POST['action'] == 'delete_product') {
     header('Content-Type: application/json');
     $pid = (int)($_POST['product_id'] ?? 0);
+    $pq = @mysqli_query($connection_server, "SELECT product_name FROM sas_vendor_giftcard_products WHERE vendor_id='$vid' AND reloadly_product_id='$pid' LIMIT 1");
+    $pr = $pq ? mysqli_fetch_assoc($pq) : null;
     if ($pid > 0 && mysqli_query($connection_server, "DELETE FROM `sas_vendor_giftcard_products` WHERE vendor_id='$vid' AND reloadly_product_id='$pid'")) {
+        $p_lbl = $pr ? trim((string)$pr['product_name']) : ('Gift Card #' . $pid);
+        bc_pricing_notify_deleted($connection_server, (int)$vid, 'gift-card', $p_lbl);
         echo json_encode(['status' => 'success', 'product_id' => $pid]);
     } else {
         echo json_encode(['status' => 'error', 'message' => mysqli_error($connection_server) ?: 'Invalid product ID']);
@@ -62,6 +83,15 @@ if (isset($_POST['action']) && $_POST['action'] == 'bulk_update_markups') {
 
     if (mysqli_query($connection_server, $sql)) {
         $affected = mysqli_affected_rows($connection_server);
+        if ($affected > 0) {
+            $scope_lbl = !empty($country) ? (strtoupper(trim($country)) . ' Gift Cards Markup') : 'All Gift Cards Markup';
+            bc_pricing_notify_changes($connection_server, (int)$vid, 'gift-card', [[
+                'label' => $scope_lbl,
+                'old' => 'Previous Markup',
+                'new' => bc_pricing_fmt_pct($markup),
+                'favorable' => false,
+            ]]);
+        }
         echo json_encode(['status' => 'success', 'message' => "Successfully updated $affected products.", 'markup' => $markup, 'country' => strtoupper(trim((string)($_POST['country'] ?? '')))]);
     } else {
         $err = mysqli_error($connection_server);
@@ -76,6 +106,11 @@ if (isset($_POST["update-processing-fee"])) {
     $default_markup = mysqli_real_escape_string($connection_server, (float)$_POST["default_giftcard_markup"]);
     $conversion_spread = mysqli_real_escape_string($connection_server, (float)$_POST["gc_conversion_spread"]);
 
+    $old_fee = (float)($get_logged_admin_details['giftcard_fee_percent'] ?? 0);
+    $old_markup = (float)($get_logged_admin_details['default_giftcard_markup'] ?? 0);
+    $sq_old = @mysqli_query($connection_server, "SELECT setting_value FROM sas_settings WHERE vendor_id='$vid' AND setting_name='gc_conversion_spread' LIMIT 1");
+    $old_spread = ($sq_old && ($sr_old = mysqli_fetch_assoc($sq_old))) ? (float)$sr_old['setting_value'] : 0.0;
+
     mysqli_query($connection_server, "UPDATE sas_vendors SET giftcard_fee_percent='$giftcard_fee', default_giftcard_markup='$default_markup' WHERE id='$vid'");
     mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ('$vid', 'gc_conversion_spread', '$conversion_spread') ON DUPLICATE KEY UPDATE setting_value='$conversion_spread'");
 
@@ -85,6 +120,20 @@ if (isset($_POST["update-processing-fee"])) {
         $_SESSION["product_purchase_response"] = "Default settings saved and applied to all products!";
     } else {
         $_SESSION["product_purchase_response"] = "Gift Card Fees Updated Successfully";
+    }
+
+    $gc_changes = [];
+    if (abs((float)$giftcard_fee - $old_fee) >= 0.005) {
+        $gc_changes[] = ['label' => 'Gift Card Processing Fee', 'old' => bc_pricing_fmt_pct($old_fee), 'new' => bc_pricing_fmt_pct($giftcard_fee), 'favorable' => ((float)$giftcard_fee < $old_fee)];
+    }
+    if (abs((float)$default_markup - $old_markup) >= 0.005) {
+        $gc_changes[] = ['label' => 'Gift Card Markup' . (isset($_POST['apply_to_all']) ? ' (All Products)' : ' (Default)'), 'old' => bc_pricing_fmt_pct($old_markup), 'new' => bc_pricing_fmt_pct($default_markup), 'favorable' => ((float)$default_markup < $old_markup)];
+    }
+    if (abs((float)$conversion_spread - $old_spread) >= 0.005) {
+        $gc_changes[] = ['label' => 'Gift Card FX Rate Spread (per $1)', 'old' => bc_pricing_fmt_ngn($old_spread), 'new' => bc_pricing_fmt_ngn($conversion_spread), 'favorable' => ((float)$conversion_spread < $old_spread)];
+    }
+    if (!empty($gc_changes)) {
+        bc_pricing_notify_changes($connection_server, (int)$vid, 'gift-card', $gc_changes);
     }
 
     header("Location: GiftCard.php");
@@ -155,13 +204,18 @@ if (isset($_POST['action']) && $_POST['action'] == 'sync_global_library') {
 if (isset($_GET['action']) && isset($_GET['product_id'])) {
     $action = mysqli_real_escape_string($connection_server, $_GET['action']);
     $pid = (int)$_GET['product_id'];
+    $pq = @mysqli_query($connection_server, "SELECT product_name FROM sas_vendor_giftcard_products WHERE vendor_id='$vid' AND TRIM(CAST(reloadly_product_id AS CHAR))='$pid' LIMIT 1");
+    $pr = $pq ? mysqli_fetch_assoc($pq) : null;
+    $p_lbl = $pr ? trim((string)$pr['product_name']) : ('Gift Card #' . $pid);
 
     if ($action == 'enable' || $action == 'disable') {
         $status = ($action == 'enable') ? 1 : 0;
         mysqli_query($connection_server, "UPDATE `sas_vendor_giftcard_products` SET status=$status WHERE vendor_id='$vid' AND TRIM(CAST(reloadly_product_id AS CHAR))='$pid'");
+        bc_pricing_notify_status($connection_server, (int)$vid, 'gift-card', $p_lbl, ($status === 1));
         $_SESSION["product_purchase_response"] = "Product status updated.";
     } elseif ($action == 'delete') {
         mysqli_query($connection_server, "DELETE FROM `sas_vendor_giftcard_products` WHERE vendor_id='$vid' AND TRIM(CAST(reloadly_product_id AS CHAR))='$pid'");
+        bc_pricing_notify_deleted($connection_server, (int)$vid, 'gift-card', $p_lbl);
         $_SESSION["product_purchase_response"] = "Product removed from store.";
     }
     header("Location: GiftCard.php");

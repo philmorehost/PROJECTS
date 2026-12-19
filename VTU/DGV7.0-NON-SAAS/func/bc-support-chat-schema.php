@@ -51,7 +51,10 @@ if (!function_exists('bc_chat_ensure_schema')) {
         )");
 
         // §25: every thread carries a human-readable support ticket number.
-        @mysqli_query($connection_server, "ALTER TABLE sas_chat_threads ADD COLUMN ticket_no VARCHAR(32) NOT NULL DEFAULT ''");
+        $chk_ticket = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_chat_threads LIKE 'ticket_no'");
+        if ($chk_ticket && mysqli_num_rows($chk_ticket) === 0) {
+            @mysqli_query($connection_server, "ALTER TABLE sas_chat_threads ADD COLUMN ticket_no VARCHAR(32) NOT NULL DEFAULT ''");
+        }
 
         // Audit trail. Separate from messages because events are operational (claimed, closed,
         // escalated) and must not appear in the customer's transcript.

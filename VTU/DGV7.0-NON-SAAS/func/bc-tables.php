@@ -16,7 +16,7 @@
 // leaves no marker and the next request runs the file again - everything here is written to be
 // repeatable, which is what makes that safe.
 // To force a full run regardless (installer, debugging): $GLOBALS['bc_tables_force_run'] = true;
-if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.12.18-kyc-policy-1');
+if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.12.19-fresh-install-1');
 
 if (!function_exists('bc_ensure_wallet_transactional_schema')) {
     function bc_ensure_wallet_transactional_schema($connection_server) {
@@ -58,7 +58,7 @@ if (!function_exists('bc_ensure_wallet_transactional_schema')) {
         $q_eng = @mysqli_query($connection_server, "SELECT TABLE_NAME, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ($in_list)");
         if ($q_eng) {
             $non_innodb = [];
-            while ($r_eng = mysqli_fetch_assoc($q_eng)) {
+            while ($q_eng && ($r_eng = mysqli_fetch_assoc($q_eng))) {
                 if (strtoupper((string)($r_eng['ENGINE'] ?? '')) !== 'INNODB') {
                     $non_innodb[] = $r_eng['TABLE_NAME'];
                 }
@@ -112,10 +112,12 @@ if ($create_super_admin_table) {
         "smtp_user" => "VARCHAR(255) DEFAULT NULL",
         "smtp_pass" => "VARCHAR(255) DEFAULT NULL",
         "smtp_port" => "VARCHAR(50) DEFAULT NULL",
-        "smtp_sec" => "VARCHAR(50) DEFAULT NULL"
+        "smtp_sec" => "VARCHAR(50) DEFAULT NULL",
+        "totp_last_step" => "BIGINT NOT NULL DEFAULT 0",
+        "google_id" => "VARCHAR(255) DEFAULT NULL"
     ];
     $res = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_super_admin");
-    $existing = []; while($r = mysqli_fetch_assoc($res)) $existing[] = $r['Field'];
+    $existing = []; while ($res && ($r = mysqli_fetch_assoc($res))) $existing[] = $r['Field'];
     foreach($cols as $col => $def) {
         if(!in_array($col, $existing)) mysqli_query($connection_server, "ALTER TABLE sas_super_admin ADD COLUMN $col $def");
     }
@@ -170,17 +172,20 @@ if ($create_vendor_table) {
         "identity_api_enabled" => "TINYINT(1) DEFAULT 0",
         // NULL = inherit the super-admin global default; 1 = this vendor forces login OTP on;
         // 0 = this vendor has opted out (their own account only).
-        "login_otp_enabled" => "TINYINT(1) NULL DEFAULT NULL"
+        "login_otp_enabled" => "TINYINT(1) NULL DEFAULT NULL",
+        // END USER accounts: 1 requires OTP for this vendor; the platform policy
+        // can require it for all vendors regardless of this value.
+        "user_login_otp_enabled" => "TINYINT(1) NULL DEFAULT NULL"
     ];
     $res = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendors");
-    $existing = []; while($r = mysqli_fetch_assoc($res)) $existing[] = $r['Field'];
+    $existing = []; while ($res && ($r = mysqli_fetch_assoc($res))) $existing[] = $r['Field'];
     foreach($cols as $col => $def) {
         if(!in_array($col, $existing)) mysqli_query($connection_server, "ALTER TABLE sas_vendors ADD COLUMN $col $def");
     }
     // Check for and add subscription columns if they don't exist
     $vendor_columns = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendors");
     $existing_columns = [];
-    while($col = mysqli_fetch_assoc($vendor_columns)) {
+    while ($vendor_columns && ($col = mysqli_fetch_assoc($vendor_columns))) {
         $existing_columns[] = $col['Field'];
     }
 
@@ -283,6 +288,22 @@ if ($create_vendor_table) {
     if (!in_array('identity_api_id', $existing_columns)) {
         mysqli_query($connection_server, "ALTER TABLE sas_vendors ADD COLUMN identity_api_id INT DEFAULT NULL");
     }
+
+    if (!in_array('force_password_change', $existing_columns)) {
+        mysqli_query($connection_server, "ALTER TABLE sas_vendors ADD COLUMN force_password_change TINYINT(1) NOT NULL DEFAULT 0");
+    }
+
+    if (!in_array('totp_last_step', $existing_columns)) {
+        mysqli_query($connection_server, "ALTER TABLE sas_vendors ADD COLUMN totp_last_step BIGINT NOT NULL DEFAULT 0");
+    }
+
+    if (!in_array('print_hub_secret', $existing_columns)) {
+        mysqli_query($connection_server, "ALTER TABLE sas_vendors ADD COLUMN print_hub_secret VARCHAR(255) DEFAULT NULL");
+    }
+
+    if (!in_array('google_id', $existing_columns)) {
+        mysqli_query($connection_server, "ALTER TABLE sas_vendors ADD COLUMN google_id VARCHAR(255) DEFAULT NULL");
+    }
 }
 
 //Create Pending Vendors Table
@@ -310,7 +331,7 @@ CREATE TABLE IF NOT EXISTS sas_pending_vendors (
 $check_pending_cols = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_pending_vendors");
 if ($check_pending_cols) {
     $pending_existing = [];
-    while($c = mysqli_fetch_assoc($check_pending_cols)) $pending_existing[] = $c['Field'];
+    while ($check_pending_cols && ($c = mysqli_fetch_assoc($check_pending_cols))) $pending_existing[] = $c['Field'];
 
     if (!in_array('min_withdrawal_amount', $pending_existing)) {
         mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN min_withdrawal_amount DECIMAL(20,2) DEFAULT 1000.00");
@@ -358,7 +379,7 @@ if ($check_pending_cols) {
 // Add columns to vendors as well
 $check_vendor_cols = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendors");
 $vendor_existing = [];
-while($v = mysqli_fetch_assoc($check_vendor_cols)) $vendor_existing[] = $v['Field'];
+while ($check_vendor_cols && ($v = mysqli_fetch_assoc($check_vendor_cols))) $vendor_existing[] = $v['Field'];
 
 if (!in_array('app_base_url', $vendor_existing)) {
     mysqli_query($connection_server, "ALTER TABLE sas_vendors ADD COLUMN app_base_url VARCHAR(255) DEFAULT NULL");
@@ -385,7 +406,7 @@ if (!in_array('access_hash', $vendor_existing)) {
         // session), and the MD5 form is guessable from a known id/email plus an approximate timestamp.
         $q_access_hash_missing = mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE access_hash IS NULL OR access_hash = ''");
         if ($q_access_hash_missing) {
-            while ($r_access_hash_missing = mysqli_fetch_assoc($q_access_hash_missing)) {
+            while ($q_access_hash_missing && ($r_access_hash_missing = mysqli_fetch_assoc($q_access_hash_missing))) {
                 $new_access_hash = bin2hex(random_bytes(32));
                 mysqli_query($connection_server, "UPDATE sas_vendors SET access_hash='$new_access_hash' WHERE id='".(int)$r_access_hash_missing['id']."'");
             }
@@ -406,14 +427,14 @@ if ($create_vendor_banks_table) {
     // Branch DG6.9 Migration: Add gateway and status columns
     $bank_cols = ["gateway_name" => "VARCHAR(100) DEFAULT 'monnify'", "status" => "TINYINT(1) DEFAULT 1"];
     $res = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendor_banks");
-    $existing = []; while($r = mysqli_fetch_assoc($res)) $existing[] = $r['Field'];
+    $existing = []; while ($res && ($r = mysqli_fetch_assoc($res))) $existing[] = $r['Field'];
     foreach($bank_cols as $col => $def) {
         if(!in_array($col, $existing)) mysqli_query($connection_server, "ALTER TABLE sas_vendor_banks ADD COLUMN $col $def");
     }
 
     // Branch DG6.7 Optimization: Add index to sas_vendor_banks
     $check_idx_vendor_banks = mysqli_query($connection_server, "SHOW INDEX FROM `sas_vendor_banks` WHERE Key_name = 'idx_vendor_id'");
-    if (mysqli_num_rows($check_idx_vendor_banks) == 0) {
+    if ($check_idx_vendor_banks && mysqli_num_rows($check_idx_vendor_banks) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_vendor_banks` ADD INDEX idx_vendor_id (vendor_id)");
     }
 }
@@ -429,14 +450,14 @@ $create_domain_extensions_table = mysqli_query($connection_server, "CREATE TABLE
 
 if ($create_domain_extensions_table) {
     $check_promo_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_domain_extensions` LIKE 'promo_price'");
-    if (mysqli_num_rows($check_promo_col) == 0) {
+    if ($check_promo_col && mysqli_num_rows($check_promo_col) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_domain_extensions` ADD COLUMN promo_price DECIMAL(10,2) DEFAULT 0.00 AFTER price");
     }
 }
 
 if ($create_pending_vendors_table) {
     $check_pv_addons = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_pending_vendors LIKE 'selected_addons'");
-    if (mysqli_num_rows($check_pv_addons) == 0) {
+    if ($check_pv_addons && mysqli_num_rows($check_pv_addons) == 0) {
         mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN selected_addons TEXT AFTER order_sms_bridge");
     }
 }
@@ -453,14 +474,14 @@ $create_billing_packages_table = mysqli_query($connection_server, "
 
 if ($create_billing_packages_table) {
     $check_pkg_dl = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_billing_packages LIKE 'download_url'");
-    if (mysqli_num_rows($check_pkg_dl) == 0) {
+    if ($check_pkg_dl && mysqli_num_rows($check_pkg_dl) == 0) {
         mysqli_query($connection_server, "ALTER TABLE sas_billing_packages ADD COLUMN download_url TEXT DEFAULT NULL AFTER duration_days");
     }
 }
 
 if ($create_billing_packages_table) {
     $check_bp_type = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_billing_packages LIKE 'package_type'");
-    if (mysqli_num_rows($check_bp_type) == 0) {
+    if ($check_bp_type && mysqli_num_rows($check_bp_type) == 0) {
         mysqli_query($connection_server, "ALTER TABLE sas_billing_packages ADD COLUMN package_type VARCHAR(20) DEFAULT 'subscription' AFTER name");
     }
 }
@@ -470,7 +491,7 @@ $create_billing_addons_table = mysqli_query($connection_server, "CREATE TABLE IF
 
 if ($create_billing_addons_table) {
     $check_addon_dl = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_billing_addons LIKE 'download_url'");
-    if (mysqli_num_rows($check_addon_dl) == 0) {
+    if ($check_addon_dl && mysqli_num_rows($check_addon_dl) == 0) {
         mysqli_query($connection_server, "ALTER TABLE sas_billing_addons ADD COLUMN download_url TEXT DEFAULT NULL AFTER icon");
     }
 }
@@ -492,7 +513,7 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_vendor_download
 
 if ($create_billing_addons_table) {
     $check_addons_seed = mysqli_query($connection_server, "SELECT id FROM sas_billing_addons LIMIT 1");
-    if (mysqli_num_rows($check_addons_seed) == 0) {
+    if ($check_addons_seed && mysqli_num_rows($check_addons_seed) == 0) {
         // Only seed if functions exist
         if(function_exists('getSuperAdminOption')) {
             $default_addons = [
@@ -563,16 +584,35 @@ if ($create_user_table) {
         // as "The server returned an error (HTTP 500)" on the Refer and Earn screen.
         "referral_id"            => "VARCHAR(225)",
         "referral_bonus_awarded" => "TINYINT(1) DEFAULT 0",
-        "country"                => "VARCHAR(100) NULL DEFAULT NULL"
+        "country"                => "VARCHAR(100) NULL DEFAULT NULL",
+        "email_verified"         => "TINYINT(1) NOT NULL DEFAULT 1",
+        "force_password_change"  => "TINYINT(1) NOT NULL DEFAULT 0",
+        "api_key_created_at"     => "DATETIME NULL",
+        "api_key_expires_at"     => "DATETIME NULL",
+        "totp_last_step"         => "BIGINT NOT NULL DEFAULT 0",
+        "api_domain"             => "VARCHAR(255) NULL DEFAULT NULL",
+        "pin"                    => "VARCHAR(4) NULL DEFAULT NULL",
+        "liveliness_video"       => "VARCHAR(255) NULL DEFAULT NULL",
+        "liveliness_picture"     => "VARCHAR(255) NULL DEFAULT NULL",
+        "govt_id_card"           => "VARCHAR(255) NULL DEFAULT NULL",
+        "kyc_id_type"            => "VARCHAR(100) NULL DEFAULT NULL",
+        "kyc_id_image"           => "VARCHAR(255) NULL DEFAULT NULL",
+        "kyc_face_image"         => "VARCHAR(255) NULL DEFAULT NULL",
+        "kyc_picture_ok"         => "TINYINT(1) DEFAULT 0",
+        "kyc_video_ok"           => "TINYINT(1) DEFAULT 0",
+        "kyc_approved_date"      => "DATETIME NULL",
+        "kyc_reject_reason"      => "TEXT NULL",
+        "proof_of_address"       => "VARCHAR(255) NULL DEFAULT NULL",
+        "kyc_address_ok"         => "TINYINT(1) DEFAULT 0"
     ];
     $res = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_users");
-    $existing = []; while($r = mysqli_fetch_assoc($res)) $existing[] = $r['Field'];
+    $existing = []; while ($res && ($r = mysqli_fetch_assoc($res))) $existing[] = $r['Field'];
     foreach($cols as $col => $def) {
         if(!in_array($col, $existing)) mysqli_query($connection_server, "ALTER TABLE sas_users ADD COLUMN $col $def");
     }
     // Explicitly ensure security_pin column exists for Branch DG6.7
     $check_pin = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_users LIKE 'security_pin'");
-    if (mysqli_num_rows($check_pin) == 0) {
+    if ($check_pin && mysqli_num_rows($check_pin) == 0) {
         mysqli_query($connection_server, "ALTER TABLE sas_users ADD COLUMN security_pin VARCHAR(255) AFTER password");
     }
 
@@ -589,7 +629,7 @@ if ($create_user_table) {
     ];
     foreach($idx_to_add as $name => $def) {
         $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM `sas_users` WHERE Key_name = '$name'");
-        if (mysqli_num_rows($check_idx) == 0) {
+        if ($check_idx && mysqli_num_rows($check_idx) == 0) {
             mysqli_query($connection_server, "ALTER TABLE `sas_users` ADD INDEX $name $def");
         }
     }
@@ -602,14 +642,14 @@ if ($create_user_banks_table) {
     // Branch DG6.9 Migration: Add gateway and status columns
     $bank_cols = ["gateway_name" => "VARCHAR(100) DEFAULT 'monnify'", "status" => "TINYINT(1) DEFAULT 1"];
     $res = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_user_banks");
-    $existing = []; while($r = mysqli_fetch_assoc($res)) $existing[] = $r['Field'];
+    $existing = []; while ($res && ($r = mysqli_fetch_assoc($res))) $existing[] = $r['Field'];
     foreach($bank_cols as $col => $def) {
         if(!in_array($col, $existing)) mysqli_query($connection_server, "ALTER TABLE sas_user_banks ADD COLUMN $col $def");
     }
 
     // Branch DG6.7 Optimization: Add indexes to sas_user_banks for faster dashboard loading
     $check_idx_user_banks = mysqli_query($connection_server, "SHOW INDEX FROM `sas_user_banks` WHERE Key_name = 'idx_user_lookup'");
-    if (mysqli_num_rows($check_idx_user_banks) == 0) {
+    if ($check_idx_user_banks && mysqli_num_rows($check_idx_user_banks) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_user_banks` ADD INDEX idx_user_lookup (vendor_id, username)");
     }
 }
@@ -627,7 +667,7 @@ $recaptcha_setting = mysqli_query($connection_server, "CREATE TABLE IF NOT EXIST
 $create_security_question_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_security_quests (id INT NOT NULL AUTO_INCREMENT, quest VARCHAR(225) NOT NULL, PRIMARY KEY (id))");
 if ($create_security_question_table == true) {
 	$select_sas_security_quests = mysqli_query($connection_server, "SELECT * FROM sas_security_quests");
-	if (mysqli_num_rows($select_sas_security_quests) == 0) {
+	if ($select_sas_security_quests && mysqli_num_rows($select_sas_security_quests) == 0) {
 		//Security Quests
 		mysqli_query($connection_server, "INSERT INTO sas_security_quests (quest) VALUES ('What is your favorite childhood pets name?')");
 		mysqli_query($connection_server, "INSERT INTO sas_security_quests (quest) VALUES ('In which city were you born?')");
@@ -674,7 +714,7 @@ $create_bulk_sms_sender_id_table = mysqli_query($connection_server, "CREATE TABL
 
 //Alter Bulk SMS Sender ID Table
 $check_col_sms = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_bulk_sms_sender_id` LIKE 'sample_message'");
-if (mysqli_num_rows($check_col_sms) == 0) {
+if ($check_col_sms && mysqli_num_rows($check_col_sms) == 0) {
     mysqli_query($connection_server, "ALTER TABLE `sas_bulk_sms_sender_id` ADD COLUMN sample_message VARCHAR(225) NOT NULL AFTER sender_id");
 }
 
@@ -708,11 +748,11 @@ $create_electric_purchased_table = mysqli_query($connection_server, "CREATE TABL
 if ($create_electric_purchased_table) {
     //Alter Electric Purchase Table
     $check_col_electric_name = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_electric_purchaseds` LIKE 'meter_owner_name'");
-    if (mysqli_num_rows($check_col_electric_name) == 0) {
+    if ($check_col_electric_name && mysqli_num_rows($check_col_electric_name) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_electric_purchaseds` ADD COLUMN meter_owner_name VARCHAR(225) NOT NULL AFTER reference");
     }
     $check_col_electric_address = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_electric_purchaseds` LIKE 'meter_owner_address'");
-    if (mysqli_num_rows($check_col_electric_address) == 0) {
+    if ($check_col_electric_address && mysqli_num_rows($check_col_electric_address) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_electric_purchaseds` ADD COLUMN meter_owner_address VARCHAR(225) NOT NULL AFTER meter_owner_name");
     }
 }
@@ -768,7 +808,7 @@ $create_api_card_transaction_parameter_value_table = mysqli_query($connection_se
 $pricing_tables = ['sas_smart_parameter_values', 'sas_agent_parameter_values', 'sas_api_parameter_values'];
 foreach ($pricing_tables as $table) {
     $check_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `$table` LIKE 'status'");
-    if (mysqli_num_rows($check_col) == 0) {
+    if ($check_col && mysqli_num_rows($check_col) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `$table` ADD COLUMN status TINYINT(1) NOT NULL DEFAULT 1");
     }
 }
@@ -778,12 +818,12 @@ $create_user_transaction_table = mysqli_query($connection_server, "CREATE TABLE 
 
 if ($create_user_transaction_table) {
     $check_col_trans = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_transactions` LIKE 'vendor_id'");
-    if (mysqli_num_rows($check_col_trans) == 0) {
+    if ($check_col_trans && mysqli_num_rows($check_col_trans) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_transactions` ADD COLUMN vendor_id INT UNSIGNED NOT NULL AFTER id");
     }
 
     $check_col_trans = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_transactions` LIKE 'batch_number'");
-    if (mysqli_num_rows($check_col_trans) == 0) {
+    if ($check_col_trans && mysqli_num_rows($check_col_trans) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_transactions` ADD COLUMN batch_number INT UNSIGNED AFTER reference");
     }
 
@@ -791,21 +831,21 @@ if ($create_user_transaction_table) {
     // re-queried so a RECENT successful purchase is only rechecked a few times (see
     // cron/process_requery_queue.php).
     $check_col_trans = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_transactions` LIKE 'requery_count'");
-    if (mysqli_num_rows($check_col_trans) == 0) {
+    if ($check_col_trans && mysqli_num_rows($check_col_trans) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_transactions` ADD COLUMN requery_count INT UNSIGNED NOT NULL DEFAULT 0");
     }
 
     // Branch DG6.7 Optimization: Add indexes to sas_transactions for faster lookups
     $check_idx_trans = mysqli_query($connection_server, "SHOW INDEX FROM `sas_transactions` WHERE Key_name = 'idx_user_lookup'");
-    if (mysqli_num_rows($check_idx_trans) == 0) {
+    if ($check_idx_trans && mysqli_num_rows($check_idx_trans) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_transactions` ADD INDEX idx_user_lookup (vendor_id, username)");
     }
     $check_idx_ref = mysqli_query($connection_server, "SHOW INDEX FROM `sas_transactions` WHERE Key_name = 'idx_reference'");
-    if (mysqli_num_rows($check_idx_ref) == 0) {
+    if ($check_idx_ref && mysqli_num_rows($check_idx_ref) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_transactions` ADD INDEX idx_reference (reference)");
     }
     $check_idx_vendor = mysqli_query($connection_server, "SHOW INDEX FROM `sas_transactions` WHERE Key_name = 'idx_vendor_lookup'");
-    if (mysqli_num_rows($check_idx_vendor) == 0) {
+    if ($check_idx_vendor && mysqli_num_rows($check_idx_vendor) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_transactions` ADD INDEX idx_vendor_lookup (vendor_id, status, type_alternative)");
     }
 }
@@ -819,11 +859,11 @@ $create_daily_product_tracker_table = mysqli_query($connection_server, "CREATE T
 if ($create_daily_product_tracker_table) {
     // Branch DG6.7 Optimization: Add indexes to speed up limit checks
     $check_idx_tracker = mysqli_query($connection_server, "SHOW INDEX FROM `sas_daily_purchase_tracker` WHERE Key_name = 'idx_tracker_lookup'");
-    if (mysqli_num_rows($check_idx_tracker) == 0) {
+    if ($check_idx_tracker && mysqli_num_rows($check_idx_tracker) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_daily_purchase_tracker` ADD INDEX idx_tracker_lookup (vendor_id, username, product_id, product_type, date_purchased)");
     }
     $check_idx_limit = mysqli_query($connection_server, "SHOW INDEX FROM `sas_daily_purchase_tracker` WHERE Key_name = 'idx_limit_check'");
-    if (mysqli_num_rows($check_idx_limit) == 0) {
+    if ($check_idx_limit && mysqli_num_rows($check_idx_limit) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_daily_purchase_tracker` ADD INDEX idx_limit_check (vendor_id, product_id, date_purchased)");
     }
 }
@@ -837,7 +877,7 @@ $create_daily_validated_product_tracker_table = mysqli_query($connection_server,
 if ($create_daily_validated_product_tracker_table) {
     // Branch DG6.7 Optimization: Add index for validation checks
     $check_idx_validation = mysqli_query($connection_server, "SHOW INDEX FROM `sas_validated_user_purchase_id_list` WHERE Key_name = 'idx_validation'");
-    if (mysqli_num_rows($check_idx_validation) == 0) {
+    if ($check_idx_validation && mysqli_num_rows($check_idx_validation) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_validated_user_purchase_id_list` ADD INDEX idx_validation (vendor_id, product_id)");
     }
 }
@@ -847,7 +887,7 @@ $create_service_abuse_events_table = mysqli_query($connection_server, "CREATE TA
 
 if ($create_service_abuse_events_table) {
     $check_idx_abuse = mysqli_query($connection_server, "SHOW INDEX FROM `sas_service_abuse_events` WHERE Key_name = 'idx_abuse_user_day'");
-    if (mysqli_num_rows($check_idx_abuse) == 0) {
+    if ($check_idx_abuse && mysqli_num_rows($check_idx_abuse) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_service_abuse_events` ADD INDEX idx_abuse_user_day (vendor_id, username, date_created)");
     }
 }
@@ -857,7 +897,7 @@ $create_daily_product_limit_table = mysqli_query($connection_server, "CREATE TAB
 if ($create_daily_product_limit_table) {
     $existing_cols = [];
     $res = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_daily_purchase_limit");
-    while($row = mysqli_fetch_assoc($res)) $existing_cols[] = $row['Field'];
+    while ($res && ($row = mysqli_fetch_assoc($res))) $existing_cols[] = $row['Field'];
 
     if (!in_array('limit_phone', $existing_cols)) {
         mysqli_query($connection_server, "ALTER TABLE sas_daily_purchase_limit ADD COLUMN limit_phone INT UNSIGNED NOT NULL DEFAULT 5 AFTER vendor_id");
@@ -921,13 +961,6 @@ $bc_webhook_secret_column = mysqli_query($connection_server, "SHOW COLUMNS FROM 
 if ($bc_webhook_secret_column && mysqli_num_rows($bc_webhook_secret_column) == 0) {
     mysqli_query($connection_server, "ALTER TABLE sas_payment_gateways ADD COLUMN webhook_secret VARCHAR(500) NULL DEFAULT NULL AFTER encrypt_key");
 }
-// One-time migration: gateway processing fees are now auto-loaded per provider, while
-// sas_payment_gateways.percentage holds the vendor markup (0%–1%, default 0.5%).
-$bc_pg_markup_mig = @mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='bc_pg_markup_migrated_v1' LIMIT 1");
-if ($bc_pg_markup_mig && mysqli_num_rows($bc_pg_markup_mig) === 0) {
-    @mysqli_query($connection_server, "UPDATE sas_payment_gateways SET percentage='0.5' WHERE TRIM(COALESCE(percentage,''))='' OR CAST(percentage AS DECIMAL(10,4)) > 1 OR CAST(percentage AS DECIMAL(10,4)) < 0");
-    @mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('bc_pg_markup_migrated_v1', '1') ON DUPLICATE KEY UPDATE option_value='1'");
-}
 
 //Create Bank Transfer Gateway Table
 $create_bank_transfer_gateway_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_bank_transfer_gateways (vendor_id INT UNSIGNED NOT NULL, gateway_name VARCHAR(225) NOT NULL, public_key VARCHAR(500) NOT NULL, secret_key VARCHAR(500) NOT NULL, encrypt_key VARCHAR(500) NOT NULL, transfer_fee VARCHAR(225) NOT NULL, status INT UNSIGNED NOT NULL, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (vendor_id, gateway_name))");
@@ -943,7 +976,7 @@ if ($create_bank_transfer_gateway_table) {
 if ($create_bank_transfer_gateway_table) {
     // Add primary key if it doesn't exist (for older installs)
     $res = mysqli_query($connection_server, "SHOW INDEX FROM sas_bank_transfer_gateways WHERE Key_name = 'PRIMARY'");
-    if (mysqli_num_rows($res) == 0) {
+    if ($res && mysqli_num_rows($res) == 0) {
         mysqli_query($connection_server, "ALTER TABLE sas_bank_transfer_gateways ADD PRIMARY KEY (vendor_id, gateway_name)");
     }
 }
@@ -956,7 +989,7 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_withdrawal_bene
 
 if ($create_bank_transfer_table) {
     $check_tran_status = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_bank_transfer_history LIKE 'tranStatus'");
-    if (mysqli_num_rows($check_tran_status) == 0) {
+    if ($check_tran_status && mysqli_num_rows($check_tran_status) == 0) {
         mysqli_query($connection_server, "ALTER TABLE sas_bank_transfer_history ADD COLUMN tranStatus INT DEFAULT 0 AFTER session_id");
     }
 }
@@ -1001,7 +1034,7 @@ $create_api_marketplace_table = mysqli_query($connection_server, "CREATE TABLE I
 $create_site_detail_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_site_details (vendor_id INT UNSIGNED NOT NULL, site_title VARCHAR(225) NOT NULL, site_desc VARCHAR(225) NOT NULL)");
 if ($create_site_detail_table) {
     $check_apk_col = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_site_details LIKE 'apk_download_url'");
-    if (mysqli_num_rows($check_apk_col) == 0) {
+    if ($check_apk_col && mysqli_num_rows($check_apk_col) == 0) {
         mysqli_query($connection_server, "ALTER TABLE sas_site_details ADD COLUMN apk_download_url VARCHAR(500) DEFAULT ''");
     }
 
@@ -1046,7 +1079,7 @@ if ($create_email_template_table) {
     // Add unique constraint for vendor isolation (Wrapped in try-catch to ignore existing duplicate entries error on PHP 8.1+)
     try {
         $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_email_templates WHERE Key_name = 'idx_vendor_email_type'");
-        if (mysqli_num_rows($check_idx) == 0) {
+        if ($check_idx && mysqli_num_rows($check_idx) == 0) {
             mysqli_query($connection_server, "ALTER TABLE sas_email_templates ADD UNIQUE INDEX idx_vendor_email_type (vendor_id, email_type)");
         }
     } catch (mysqli_sql_exception $e) {
@@ -1055,7 +1088,7 @@ if ($create_email_template_table) {
     }
 
     $check_json_col = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_email_templates LIKE 'body_json'");
-    if (mysqli_num_rows($check_json_col) == 0) {
+    if ($check_json_col && mysqli_num_rows($check_json_col) == 0) {
         mysqli_query($connection_server, "ALTER TABLE sas_email_templates ADD COLUMN body_json LONGTEXT AFTER body");
     }
 }
@@ -1065,12 +1098,12 @@ $create_super_admin_email_template_table = mysqli_query($connection_server, "CRE
 
 if ($create_super_admin_email_template_table) {
     $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_super_admin_email_templates WHERE Key_name = 'idx_email_type'");
-    if (mysqli_num_rows($check_idx) == 0) {
+    if ($check_idx && mysqli_num_rows($check_idx) == 0) {
         mysqli_query($connection_server, "ALTER TABLE sas_super_admin_email_templates ADD UNIQUE INDEX idx_email_type (email_type)");
     }
 
     $check_json_col = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_super_admin_email_templates LIKE 'body_json'");
-    if (mysqli_num_rows($check_json_col) == 0) {
+    if ($check_json_col && mysqli_num_rows($check_json_col) == 0) {
         mysqli_query($connection_server, "ALTER TABLE sas_super_admin_email_templates ADD COLUMN body_json LONGTEXT AFTER body");
     }
 }
@@ -1109,7 +1142,7 @@ if ($create_vendor_style_templates_table) {
     $res = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendor_style_templates");
     $existing = []; 
     if ($res) {
-        while($r = mysqli_fetch_assoc($res)) $existing[] = $r['Field'];
+        while ($res && ($r = mysqli_fetch_assoc($res))) $existing[] = $r['Field'];
     }
     foreach($cols as $col => $def) {
         if(!in_array($col, $existing)) {
@@ -1128,37 +1161,44 @@ if ($create_super_admin_options_table) {
     if ($q_sa_opt_eng && ($r_sa_opt_eng = mysqli_fetch_assoc($q_sa_opt_eng)) && strtoupper((string)($r_sa_opt_eng['ENGINE'] ?? '')) !== 'INNODB') {
         @mysqli_query($connection_server, "ALTER TABLE sas_super_admin_options ENGINE=InnoDB");
     }
+    // One-time migration: gateway processing fees are now auto-loaded per provider, while
+    // sas_payment_gateways.percentage holds the vendor markup (0%–1%, default 0.5%).
+    $bc_pg_markup_mig = @mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='bc_pg_markup_migrated_v1' LIMIT 1");
+    if ($bc_pg_markup_mig && mysqli_num_rows($bc_pg_markup_mig) === 0) {
+        @mysqli_query($connection_server, "UPDATE sas_payment_gateways SET percentage='0.5' WHERE TRIM(COALESCE(percentage,''))='' OR CAST(percentage AS DECIMAL(10,4)) > 1 OR CAST(percentage AS DECIMAL(10,4)) < 0");
+        @mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('bc_pg_markup_migrated_v1', '1') ON DUPLICATE KEY UPDATE option_value='1'");
+    }
     $check_opt = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_options WHERE option_name='print_hub_secret'");
-    if (mysqli_num_rows($check_opt) == 0) {
+    if ($check_opt && mysqli_num_rows($check_opt) == 0) {
         $sec = md5(uniqid(rand(), true));
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('print_hub_secret', '$sec')");
     }
     $check_kyc = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_options WHERE option_name='force_kyc'");
-    if (mysqli_num_rows($check_kyc) == 0) {
+    if ($check_kyc && mysqli_num_rows($check_kyc) == 0) {
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('force_kyc', '0')");
     }
     $check_plis_fee = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_options WHERE option_name='plisio_activation_fee'");
-    if (mysqli_num_rows($check_plis_fee) == 0) {
+    if ($check_plis_fee && mysqli_num_rows($check_plis_fee) == 0) {
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('plisio_activation_fee', '10000')");
     }
     $check_payout_fee = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_options WHERE option_name='payout_activation_fee'");
-    if (mysqli_num_rows($check_payout_fee) == 0) {
+    if ($check_payout_fee && mysqli_num_rows($check_payout_fee) == 0) {
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('payout_activation_fee', '15000')");
     }
     $check_identity_api_fee = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_options WHERE option_name='identity_api_activation_fee'");
-    if (mysqli_num_rows($check_identity_api_fee) == 0) {
+    if ($check_identity_api_fee && mysqli_num_rows($check_identity_api_fee) == 0) {
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('identity_api_activation_fee', '7000')");
     }
     $check_local_id_fee = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_options WHERE option_name='local_identity_fee'");
-    if (mysqli_num_rows($check_local_id_fee) == 0) {
+    if ($check_local_id_fee && mysqli_num_rows($check_local_id_fee) == 0) {
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('local_identity_fee', '50')");
     }
     $check_local_id_min = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_options WHERE option_name='local_identity_min_balance'");
-    if (mysqli_num_rows($check_local_id_min) == 0) {
+    if ($check_local_id_min && mysqli_num_rows($check_local_id_min) == 0) {
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('local_identity_min_balance', '1000')");
     }
     $check_identity_provider = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_options WHERE option_name='identity_provider'");
-    if (mysqli_num_rows($check_identity_provider) == 0) {
+    if ($check_identity_provider && mysqli_num_rows($check_identity_provider) == 0) {
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('identity_provider', 'monnify')");
     }
     $defaults = [
@@ -1168,7 +1208,7 @@ if ($create_super_admin_options_table) {
     ];
     foreach($defaults as $opt => $val) {
         $check = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_options WHERE option_name='$opt'");
-        if (mysqli_num_rows($check) == 0) {
+        if ($check && mysqli_num_rows($check) == 0) {
             mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('$opt', '$val')");
         }
     }
@@ -1176,7 +1216,7 @@ if ($create_super_admin_options_table) {
 
 $test_check_admin_table_exists = mysqli_query($connection_server, "SELECT * FROM sas_super_admin");
 // Test Infos
-if (mysqli_num_rows($test_check_admin_table_exists) == 0) {
+if ($test_check_admin_table_exists && mysqli_num_rows($test_check_admin_table_exists) == 0) {
 	//$def_super_admin_pass = md5("12345678");
 	//mysqli_query($connection_server, "INSERT INTO sas_super_admin (email, password, firstname, lastname, phone_number, gender, home_address, status) VALUES ('admin@example.com','$def_super_admin_pass','VTU','Administrator','08124232128','male', 'No 72, Edun Isale Akanni Ilorin', '1')");
 	// mysqli_query($connection_server, "INSERT INTO sas_vendors (website_url, email, password, firstname, lastname, phone_number, balance, home_address, status) VALUES ('".$_SERVER["HTTP_HOST"]."', 'beebayads@gmail.com', '".md5("12345678")."', 'Omotere', 'Ebenezer', '08124232128', '500000', 'Ilorin, Kwara', '1')");
@@ -1371,13 +1411,19 @@ $create_blog_post_categories_table = mysqli_query($connection_server, "CREATE TA
 
 
 //Create Points Log Table
-$create_points_log_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_points_log (id INT NOT NULL AUTO_INCREMENT, vendor_id INT UNSIGNED NOT NULL, username VARCHAR(225) NOT NULL, point_amount INT NOT NULL, log_type VARCHAR(225) NOT NULL, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id))");
+$create_points_log_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_points_log (id INT NOT NULL AUTO_INCREMENT, vendor_id INT UNSIGNED NOT NULL, username VARCHAR(225) NOT NULL, point_amount INT NOT NULL, log_type VARCHAR(225) NOT NULL, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id)) ENGINE=InnoDB");
+if ($create_points_log_table) {
+    $q_pl_eng = @mysqli_query($connection_server, "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sas_points_log'");
+    if ($q_pl_eng && ($r_pl_eng = mysqli_fetch_assoc($q_pl_eng)) && strtoupper((string)($r_pl_eng['ENGINE'] ?? '')) !== 'INNODB') {
+        @mysqli_query($connection_server, "ALTER TABLE sas_points_log ENGINE=InnoDB");
+    }
+}
 
 //Create Loyalty Bonus Settings Table
 $create_loyalty_bonus_settings_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_loyalty_bonus_settings (id INT NOT NULL AUTO_INCREMENT, vendor_id INT UNSIGNED NOT NULL, day_1_bonus INT UNSIGNED NOT NULL DEFAULT 20, day_2_bonus INT UNSIGNED NOT NULL DEFAULT 20, day_3_bonus INT UNSIGNED NOT NULL DEFAULT 20, day_4_bonus INT UNSIGNED NOT NULL DEFAULT 20, day_5_bonus INT UNSIGNED NOT NULL DEFAULT 20, day_6_bonus INT UNSIGNED NOT NULL DEFAULT 20, day_7_bonus INT UNSIGNED NOT NULL DEFAULT 20, first_purchase_bonus INT UNSIGNED NOT NULL DEFAULT 0, PRIMARY KEY (id))");
 if ($create_loyalty_bonus_settings_table) {
     $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_loyalty_bonus_settings WHERE Key_name = 'idx_vendor_loyalty'");
-    if (mysqli_num_rows($check_idx) == 0) {
+    if ($check_idx && mysqli_num_rows($check_idx) == 0) {
         mysqli_query($connection_server, "ALTER TABLE sas_loyalty_bonus_settings ADD UNIQUE INDEX idx_vendor_loyalty (vendor_id)");
     }
 }
@@ -1397,18 +1443,22 @@ if ($create_settings_table) {
         }
     }
     $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_settings WHERE Key_name = 'idx_vendor_setting'");
-    if (mysqli_num_rows($check_idx) == 0) {
+    if ($check_idx && mysqli_num_rows($check_idx) == 0) {
         @mysqli_query($connection_server, "DELETE s1 FROM sas_settings s1 INNER JOIN sas_settings s2 ON s1.vendor_id = s2.vendor_id AND s1.setting_name = s2.setting_name AND s1.id < s2.id");
         mysqli_query($connection_server, "ALTER TABLE sas_settings ADD UNIQUE INDEX idx_vendor_setting (vendor_id, setting_name)");
     }
 }
 
 //Create Conversions Table
-$create_conversions_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_conversions (id INT NOT NULL AUTO_INCREMENT, vendor_id INT UNSIGNED NOT NULL, username VARCHAR(225) NOT NULL, points INT UNSIGNED NOT NULL, amount DECIMAL(10, 2) NOT NULL, status VARCHAR(225) NOT NULL DEFAULT 'pending', request_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, completion_date TIMESTAMP NULL, PRIMARY KEY (id))");
+$create_conversions_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_conversions (id INT NOT NULL AUTO_INCREMENT, vendor_id INT UNSIGNED NOT NULL, username VARCHAR(225) NOT NULL, points INT UNSIGNED NOT NULL, amount DECIMAL(10, 2) NOT NULL, status VARCHAR(225) NOT NULL DEFAULT 'pending', request_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, completion_date TIMESTAMP NULL, PRIMARY KEY (id)) ENGINE=InnoDB");
 
 if ($create_conversions_table) {
+    $q_conv_eng = @mysqli_query($connection_server, "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sas_conversions'");
+    if ($q_conv_eng && ($r_conv_eng = mysqli_fetch_assoc($q_conv_eng)) && strtoupper((string)($r_conv_eng['ENGINE'] ?? '')) !== 'INNODB') {
+        @mysqli_query($connection_server, "ALTER TABLE sas_conversions ENGINE=InnoDB");
+    }
     $check_idx_conv = mysqli_query($connection_server, "SHOW INDEX FROM `sas_conversions` WHERE Key_name = 'idx_conv_lookup'");
-    if (mysqli_num_rows($check_idx_conv) == 0) {
+    if ($check_idx_conv && mysqli_num_rows($check_idx_conv) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_conversions` ADD INDEX idx_conv_lookup (vendor_id, username, status)");
     }
 }
@@ -1418,11 +1468,11 @@ $create_databundle_cards_table = mysqli_query($connection_server, "CREATE TABLE 
 
 if ($create_databundle_cards_table) {
     $check_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_databundle_cards` LIKE 'service_type'");
-    if (mysqli_num_rows($check_col) == 0) {
+    if ($check_col && mysqli_num_rows($check_col) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_databundle_cards` ADD COLUMN service_type VARCHAR(50) NOT NULL DEFAULT 'data' AFTER product_id");
     }
     $check_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_databundle_cards` LIKE 'price'");
-    if (mysqli_num_rows($check_col) == 0) {
+    if ($check_col && mysqli_num_rows($check_col) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_databundle_cards` ADD COLUMN price VARCHAR(50) AFTER validity");
     }
 }
@@ -1431,15 +1481,15 @@ if ($create_databundle_cards_table) {
 $create_databundle_config_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_databundle_config (id INT NOT NULL AUTO_INCREMENT, vendor_id INT UNSIGNED NOT NULL, service_type VARCHAR(50) NOT NULL DEFAULT 'data', network VARCHAR(50) NOT NULL, sms_to_number VARCHAR(20) NOT NULL, PRIMARY KEY (id))");
 if ($create_databundle_config_table) {
     $check_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_databundle_config` LIKE 'service_type'");
-    if (mysqli_num_rows($check_col) == 0) {
+    if ($check_col && mysqli_num_rows($check_col) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_databundle_config` ADD COLUMN service_type VARCHAR(50) NOT NULL DEFAULT 'data' AFTER vendor_id");
     }
     $check_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_databundle_config` LIKE 'ussd_channel_enabled'");
-    if (mysqli_num_rows($check_col) == 0) {
+    if ($check_col && mysqli_num_rows($check_col) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_databundle_config` ADD COLUMN ussd_channel_enabled TINYINT(1) DEFAULT 0");
     }
     $check_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_databundle_config` LIKE 'ussd_code'");
-    if (mysqli_num_rows($check_col) == 0) {
+    if ($check_col && mysqli_num_rows($check_col) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_databundle_config` ADD COLUMN ussd_code VARCHAR(50) DEFAULT NULL");
     }
 }
@@ -1455,11 +1505,11 @@ $create_databundle_plans_table = mysqli_query($connection_server, "CREATE TABLE 
 
 if ($create_databundle_plans_table) {
     $check_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_databundle_plans` LIKE 'service_type'");
-    if (mysqli_num_rows($check_col) == 0) {
+    if ($check_col && mysqli_num_rows($check_col) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_databundle_plans` ADD COLUMN service_type VARCHAR(50) NOT NULL DEFAULT 'data' AFTER product_id");
     }
     $check_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_databundle_plans` LIKE 'price'");
-    if (mysqli_num_rows($check_col) == 0) {
+    if ($check_col && mysqli_num_rows($check_col) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_databundle_plans` ADD COLUMN price VARCHAR(50) AFTER validity_days");
     }
 }
@@ -1538,7 +1588,7 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS `sas_p2p_trades` (
 
 // Ensure users table has pending_escrow column
 $check_escrow_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_users` LIKE 'pending_escrow'");
-if (mysqli_num_rows($check_escrow_col) == 0) {
+if ($check_escrow_col && mysqli_num_rows($check_escrow_col) == 0) {
     mysqli_query($connection_server, "ALTER TABLE `sas_users` ADD COLUMN `pending_escrow` DECIMAL(65,30) UNSIGNED NOT NULL DEFAULT 0.000000000000000000000000000000 AFTER `balance` ");
 }
 
@@ -1562,7 +1612,7 @@ if ($connection_server) {
         "tx_guard_auto_unlock"  => "TINYINT(1) NOT NULL DEFAULT 1"
     ];
     $bf_cols_res = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_bruteforce_settings");
-    $bf_existing = []; while($bf_row = mysqli_fetch_assoc($bf_cols_res)) $bf_existing[] = $bf_row['Field'];
+    $bf_existing = []; while ($bf_cols_res && ($bf_row = mysqli_fetch_assoc($bf_cols_res))) $bf_existing[] = $bf_row['Field'];
     foreach($bf_guard_cols as $bf_col => $bf_def) {
         if(!in_array($bf_col, $bf_existing)) mysqli_query($connection_server, "ALTER TABLE sas_bruteforce_settings ADD COLUMN $bf_col $bf_def");
     }
@@ -1572,13 +1622,13 @@ if ($connection_server) {
 
     if ($create_login_attempts_table) {
         $check_col = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_login_attempts LIKE 'vendor_id'");
-        if (mysqli_num_rows($check_col) == 0) {
+        if ($check_col && mysqli_num_rows($check_col) == 0) {
             mysqli_query($connection_server, "ALTER TABLE sas_login_attempts ADD COLUMN vendor_id INT UNSIGNED NOT NULL AFTER id");
         }
         // Optimization DG6.7: Add indexes to speed up brute force checks
         try {
             $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_login_attempts WHERE Key_name = 'idx_login_lookup'");
-            if (mysqli_num_rows($check_idx) == 0) {
+            if ($check_idx && mysqli_num_rows($check_idx) == 0) {
                 mysqli_query($connection_server, "ALTER TABLE sas_login_attempts ADD INDEX idx_login_lookup (vendor_id, ip_address, timestamp)");
             }
         } catch (mysqli_sql_exception $e) { error_log($e->getMessage()); }
@@ -1589,7 +1639,7 @@ if ($connection_server) {
 
     if ($create_blocked_ips_table) {
         $check_col = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_blocked_ips LIKE 'vendor_id'");
-        if (mysqli_num_rows($check_col) == 0) {
+        if ($check_col && mysqli_num_rows($check_col) == 0) {
             try {
                 mysqli_query($connection_server, "ALTER TABLE sas_blocked_ips DROP PRIMARY KEY, ADD COLUMN vendor_id INT UNSIGNED NOT NULL AFTER ip_address, ADD PRIMARY KEY (ip_address, vendor_id)");
             } catch (Exception $e) {}
@@ -1597,7 +1647,7 @@ if ($connection_server) {
         // Optimization DG6.7: Add index for expiry checks
         try {
             $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_blocked_ips WHERE Key_name = 'idx_block_expiry'");
-            if (mysqli_num_rows($check_idx) == 0) {
+            if ($check_idx && mysqli_num_rows($check_idx) == 0) {
                 mysqli_query($connection_server, "ALTER TABLE sas_blocked_ips ADD INDEX idx_block_expiry (block_until)");
             }
         } catch (mysqli_sql_exception $e) { error_log($e->getMessage()); }
@@ -1608,7 +1658,7 @@ if ($connection_server) {
 
     if ($create_blocked_accounts_table) {
         $check_col = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_blocked_accounts LIKE 'vendor_id'");
-        if (mysqli_num_rows($check_col) == 0) {
+        if ($check_col && mysqli_num_rows($check_col) == 0) {
             try {
                 mysqli_query($connection_server, "ALTER TABLE sas_blocked_accounts DROP PRIMARY KEY, ADD COLUMN vendor_id INT UNSIGNED NOT NULL AFTER username, ADD PRIMARY KEY (username, vendor_id)");
             } catch (Exception $e) {}
@@ -1616,7 +1666,7 @@ if ($connection_server) {
         // Optimization DG6.7: Add index for expiry checks
         try {
             $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_blocked_accounts WHERE Key_name = 'idx_acc_block_expiry'");
-            if (mysqli_num_rows($check_idx) == 0) {
+            if ($check_idx && mysqli_num_rows($check_idx) == 0) {
                 mysqli_query($connection_server, "ALTER TABLE sas_blocked_accounts ADD INDEX idx_acc_block_expiry (block_until)");
             }
         } catch (mysqli_sql_exception $e) { error_log($e->getMessage()); }
@@ -1687,7 +1737,7 @@ if ($connection_server) {
     ];
     $res_wallets = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_user_crypto_wallets` ");
     if ($res_wallets) {
-        $existing = []; while($r = mysqli_fetch_assoc($res_wallets)) $existing[] = $r['Field'];
+        $existing = []; while ($res_wallets && ($r = mysqli_fetch_assoc($res_wallets))) $existing[] = $r['Field'];
         foreach($cols_wallets as $col => $def) {
             if(!in_array($col, $existing)) {
                 mysqli_query($connection_server, "ALTER TABLE `sas_user_crypto_wallets` ADD COLUMN `$col` $def");
@@ -1738,13 +1788,13 @@ if ($connection_server) {
     if ($res_trans) {
         $existing = [];
         $id_col_info = null;
-        while($r = mysqli_fetch_assoc($res_trans)) {
+        while ($res_trans && ($r = mysqli_fetch_assoc($res_trans))) {
             $existing[] = $r['Field'];
             if ($r['Field'] == 'id') $id_col_info = $r;
         }
 
         // Fix: Ensure ID has AUTO_INCREMENT
-        if ($id_col_info && strpos(strtolower($id_col_info['Extra']), 'auto_increment') === false) {
+        if ($id_col_info && strpos(strtolower((string)($id_col_info['Extra'] ?? '')), 'auto_increment') === false) {
             mysqli_query($connection_server, "ALTER TABLE `sas_crypto_transactions` MODIFY `id` INT NOT NULL AUTO_INCREMENT");
         }
 
@@ -1796,7 +1846,7 @@ if ($connection_server) {
     ];
     $res_with = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_crypto_withdrawals` ");
     if ($res_with) {
-        $existing = []; while($r = mysqli_fetch_assoc($res_with)) $existing[] = $r['Field'];
+        $existing = []; while ($res_with && ($r = mysqli_fetch_assoc($res_with))) $existing[] = $r['Field'];
         foreach($cols_with as $col => $def) {
             if(!in_array($col, $existing)) {
                 $alter_q = "ALTER TABLE `sas_crypto_withdrawals` ADD COLUMN `$col` $def";
@@ -1844,7 +1894,7 @@ foreach ($gc_tables_to_fix as $table) {
             'country_code' => "VARCHAR(10) DEFAULT 'US' AFTER currency_code"
         ];
         $res_cols = mysqli_query($connection_server, "SHOW COLUMNS FROM `$table` ");
-        $existing_cols = []; while($rc = mysqli_fetch_assoc($res_cols)) $existing_cols[] = $rc['Field'];
+        $existing_cols = []; while ($res_cols && ($rc = mysqli_fetch_assoc($res_cols))) $existing_cols[] = $rc['Field'];
         foreach($missing_cols as $c => $def) {
             if(!in_array($c, $existing_cols)) mysqli_query($connection_server, "ALTER TABLE `$table` ADD COLUMN `$c` $def");
         }
@@ -1882,7 +1932,7 @@ $meta_cols = [
 foreach ($giftcard_tables as $table) {
     $res = mysqli_query($connection_server, "SHOW COLUMNS FROM `$table` ");
     if ($res) {
-        $existing = []; while($r = mysqli_fetch_assoc($res)) $existing[] = $r['Field'];
+        $existing = []; while ($res && ($r = mysqli_fetch_assoc($res))) $existing[] = $r['Field'];
         foreach($meta_cols as $col => $def) {
             if(!in_array($col, $existing)) mysqli_query($connection_server, "ALTER TABLE `$table` ADD COLUMN `$col` $def");
         }
@@ -1899,7 +1949,7 @@ $inv_cols = [
 ];
 $res_inv = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_giftcard_inventory` ");
 if ($res_inv) {
-    $existing = []; while($r = mysqli_fetch_assoc($res_inv)) $existing[] = $r['Field'];
+    $existing = []; while ($res_inv && ($r = mysqli_fetch_assoc($res_inv))) $existing[] = $r['Field'];
     foreach($inv_cols as $col => $def) {
         if(!in_array($col, $existing)) mysqli_query($connection_server, "ALTER TABLE `sas_giftcard_inventory` ADD COLUMN `$col` $def");
     }
@@ -1912,7 +1962,7 @@ $p2p_cols = [
 ];
 $res_p2p = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_p2p_trades` ");
 if ($res_p2p) {
-    $existing = []; while($r = mysqli_fetch_assoc($res_p2p)) $existing[] = $r['Field'];
+    $existing = []; while ($res_p2p && ($r = mysqli_fetch_assoc($res_p2p))) $existing[] = $r['Field'];
     foreach($p2p_cols as $col => $def) {
         if(!in_array($col, $existing)) mysqli_query($connection_server, "ALTER TABLE `sas_p2p_trades` ADD COLUMN $col $def");
     }
@@ -1961,7 +2011,7 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS `sas_virtual_cards_
 // provider_card_id above, so this is a no-op for them.
 $vc2_cols_q = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_virtual_cards_v2`");
 $vc2_existing = array();
-if ($vc2_cols_q) { while ($vc2_r = mysqli_fetch_assoc($vc2_cols_q)) $vc2_existing[] = $vc2_r['Field']; }
+if ($vc2_cols_q) { while ($vc2_cols_q && ($vc2_r = mysqli_fetch_assoc($vc2_cols_q))) $vc2_existing[] = $vc2_r['Field']; }
 if (in_array('chimoney_card_id', $vc2_existing) && !in_array('provider_card_id', $vc2_existing)) {
     mysqli_query($connection_server, "ALTER TABLE `sas_virtual_cards_v2` CHANGE `chimoney_card_id` `provider_card_id` VARCHAR(255)");
 } elseif (in_array('chimoney_card_id', $vc2_existing) && in_array('provider_card_id', $vc2_existing)) {
@@ -2062,7 +2112,7 @@ $create_nin_requests_table = mysqli_query($connection_server, "CREATE TABLE IF N
 
 if ($create_nin_requests_table) {
     $check_portrait = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_nin_card_requests` LIKE 'user_portrait'");
-    if (mysqli_num_rows($check_portrait) == 0) {
+    if ($check_portrait && mysqli_num_rows($check_portrait) == 0) {
         mysqli_query($connection_server, "ALTER TABLE `sas_nin_card_requests` ADD COLUMN `user_portrait` MEDIUMTEXT DEFAULT NULL AFTER `photo_data` ");
     }
 }
@@ -2180,7 +2230,7 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS `sas_aggregator_hea
 // ─── AI COLUMN MIGRATIONS: sas_users ───────────────────────
 $ai_user_cols = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_users");
 $ai_user_existing = [];
-while ($c = mysqli_fetch_assoc($ai_user_cols)) $ai_user_existing[] = $c['Field'];
+while ($ai_user_cols && ($c = mysqli_fetch_assoc($ai_user_cols))) $ai_user_existing[] = $c['Field'];
 
 $ai_user_new_cols = [
     'ai_status'            => "TINYINT(1) DEFAULT 0 COMMENT 'AI service enabled for this user'",
@@ -2203,7 +2253,7 @@ foreach ($ai_user_new_cols as $col => $def) {
 // ─── AI COLUMN MIGRATIONS: sas_vendors ─────────────────────
 $ai_vendor_cols = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendors");
 $ai_vendor_existing = [];
-while ($c = mysqli_fetch_assoc($ai_vendor_cols)) $ai_vendor_existing[] = $c['Field'];
+while ($ai_vendor_cols && ($c = mysqli_fetch_assoc($ai_vendor_cols))) $ai_vendor_existing[] = $c['Field'];
 
 $ai_vendor_new_cols = [
     'ai_per_tx_cost'          => "INT DEFAULT 5 COMMENT 'AI tokens burned per successful AI call'",
@@ -2218,6 +2268,7 @@ $ai_vendor_new_cols = [
     'ai_voice_fee_tokens'     => "INT DEFAULT 0",
     'ai_pending_cost'         => "DECIMAL(20,2) DEFAULT 0.00",
     'ai_pending_tokens'       => "INT DEFAULT 0",
+    'ai_paid_usage'           => "TINYINT(1) DEFAULT 1",
 ];
 foreach ($ai_vendor_new_cols as $col => $def) {
     if (!in_array($col, $ai_vendor_existing)) {
@@ -2229,7 +2280,7 @@ foreach ($ai_vendor_new_cols as $col => $def) {
 $ai_tx_cols = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_transactions");
 $ai_tx_existing = [];
 if ($ai_tx_cols) {
-    while ($c = mysqli_fetch_assoc($ai_tx_cols)) $ai_tx_existing[] = $c['Field'];
+    while ($ai_tx_cols && ($c = mysqli_fetch_assoc($ai_tx_cols))) $ai_tx_existing[] = $c['Field'];
 }
 if (!in_array('product_unique_id', $ai_tx_existing)) {
     mysqli_query($connection_server, "ALTER TABLE sas_transactions ADD COLUMN `product_unique_id` VARCHAR(225) NOT NULL DEFAULT '' AFTER product_id");
@@ -2247,7 +2298,7 @@ foreach (["sas_transactions", "sas_vendor_transactions"] as $id_tx_table) {
     $id_cols_q = mysqli_query($connection_server, "SHOW COLUMNS FROM `$id_tx_table`");
     $id_col_exists = false;
     if ($id_cols_q) {
-        while ($id_col = mysqli_fetch_assoc($id_cols_q)) {
+        while ($id_cols_q && ($id_col = mysqli_fetch_assoc($id_cols_q))) {
             if (strcasecmp($id_col['Field'], 'id') === 0) { $id_col_exists = true; break; }
         }
     }
@@ -2320,7 +2371,10 @@ if ($check_options_table && mysqli_num_rows($check_options_table) > 0) {
     mysqli_query($connection_server, "UPDATE sas_super_admin_options SET option_value='gemini-1.5-flash' WHERE option_name='ai_default_model' AND option_value IN ('phi4-mini', 'gemma:2b', 'llama3')");
 }
 mysqli_query($connection_server, "UPDATE sas_vendors SET ai_model_assigned='gemini-1.5-flash' WHERE ai_model_assigned IN ('phi4-mini', 'gemma:2b', 'llama3', 'llama4-scout', 'gemma4:e2b') OR ai_model_assigned IS NULL OR ai_model_assigned=''");
-mysqli_query($connection_server, "UPDATE sas_users SET ai_model_assigned='gemini-1.5-flash' WHERE ai_model_assigned IN ('phi4-mini', 'gemma:2b', 'llama3')");
+$chk_u_aim = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_users LIKE 'ai_model_assigned'");
+if ($chk_u_aim && mysqli_num_rows($chk_u_aim) > 0) {
+    mysqli_query($connection_server, "UPDATE sas_users SET ai_model_assigned='gemini-1.5-flash' WHERE ai_model_assigned IN ('phi4-mini', 'gemma:2b', 'llama3')");
+}
 
 // ─── SERVICE CONTROL TABLES (Global & Vendor) ───────────────
 mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_global_service_control (id INT AUTO_INCREMENT PRIMARY KEY, service_name VARCHAR(100) NOT NULL, status TINYINT(1) DEFAULT 1, date_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY (service_name))");
@@ -2472,13 +2526,13 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_spend_milestone
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
 $check_upc_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_user_payment_checkouts WHERE Key_name = 'reference'");
-if (mysqli_num_rows($check_upc_idx) == 0) {
+if ($check_upc_idx && mysqli_num_rows($check_upc_idx) == 0) {
     mysqli_query($connection_server, "ALTER TABLE sas_user_payment_checkouts ADD INDEX (reference), ADD INDEX (vendor_id)");
 }
 
 
 $check_upc_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_user_payment_checkouts WHERE Key_name = 'reference'");
-if (mysqli_num_rows($check_upc_idx) == 0) {
+if ($check_upc_idx && mysqli_num_rows($check_upc_idx) == 0) {
     mysqli_query($connection_server, "ALTER TABLE sas_user_payment_checkouts ADD INDEX (reference), ADD INDEX (vendor_id)");
 }
 
@@ -2535,6 +2589,136 @@ $vreg_cols=mysqli_query($connection_server,"SHOW COLUMNS FROM sas_vendor_signup_
 if($vreg_cols&&mysqli_num_rows($vreg_cols)===0)mysqli_query($connection_server,"ALTER TABLE sas_vendor_signup_challenges ADD COLUMN application_used_at DATETIME NULL");
 mysqli_query($connection_server,"CREATE TABLE IF NOT EXISTS sas_vendor_signup_daily(identity_hash CHAR(64) PRIMARY KEY,until_at DATETIME NOT NULL) ENGINE=InnoDB");
 mysqli_query($connection_server,"CREATE TABLE IF NOT EXISTS sas_vendor_signup_receipts(reference VARCHAR(150) PRIMARY KEY,pending_id INT NOT NULL UNIQUE) ENGINE=InnoDB");
+
+// Fresh-install parity tables (step-up, bulk queue, coin notify, account deletion, referral coins, KYC docs)
+@mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_bulk_queue_items (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT NOT NULL,
+    username VARCHAR(100) NOT NULL,
+    user_id INT NOT NULL,
+    batch_number VARCHAR(20) NOT NULL,
+    product_name VARCHAR(20) NOT NULL,
+    phone_number VARCHAR(20) NOT NULL,
+    isp VARCHAR(20) DEFAULT NULL,
+    amount VARCHAR(20) DEFAULT NULL,
+    data_type VARCHAR(30) DEFAULT NULL,
+    quantity VARCHAR(50) DEFAULT NULL,
+    purchase_method VARCHAR(15) NOT NULL DEFAULT 'WEB',
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    claim_token VARCHAR(40) DEFAULT NULL,
+    reference VARCHAR(50) DEFAULT NULL,
+    response_desc VARCHAR(255) DEFAULT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    processed_at TIMESTAMP NULL DEFAULT NULL,
+    INDEX idx_batch (batch_number),
+    INDEX idx_status_queue (status, id),
+    INDEX idx_batch_status (batch_number, status),
+    INDEX idx_v_status (vendor_id, status)
+) ENGINE=InnoDB");
+
+@mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_coin_notify_log (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT NOT NULL,
+    username VARCHAR(225) NOT NULL,
+    points_at_time INT NOT NULL,
+    notified_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_coin_notify (vendor_id, username)
+) ENGINE=InnoDB");
+
+@mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_account_deletion_requests (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT NOT NULL,
+    user_id INT NOT NULL,
+    username VARCHAR(191) NOT NULL DEFAULT '',
+    reason TEXT,
+    status VARCHAR(24) NOT NULL DEFAULT 'pending',
+    requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    decided_at DATETIME NULL,
+    decided_by VARCHAR(191) NULL,
+    KEY idx_vendor_status (vendor_id, status),
+    KEY idx_vendor_user (vendor_id, user_id)
+) ENGINE=InnoDB");
+
+@mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_referral_settlements (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT NOT NULL,
+    referee_id INT NOT NULL,
+    category VARCHAR(40) NOT NULL,
+    provider VARCHAR(40) NOT NULL,
+    provider_reference VARCHAR(160) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL,
+    usd_cents BIGINT NOT NULL,
+    state VARCHAR(20) NOT NULL DEFAULT 'completed',
+    confirmed_by INT NOT NULL,
+    created_at DATETIME NOT NULL,
+    reversed_at DATETIME NULL,
+    UNIQUE KEY uq_provider_reference(provider, provider_reference),
+    KEY idx_referee(vendor_id, referee_id, state)
+) ENGINE=InnoDB");
+
+@mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_referral_coin_awards (
+    vendor_id INT NOT NULL,
+    referee_id INT NOT NULL,
+    referrer_id INT NOT NULL,
+    coins INT NOT NULL,
+    referee_coins INT NOT NULL DEFAULT 0,
+    qualifying_mode VARCHAR(16) NOT NULL DEFAULT 'intl_usd',
+    state VARCHAR(20) NOT NULL,
+    created_at DATETIME NOT NULL,
+    PRIMARY KEY(vendor_id, referee_id),
+    KEY idx_referrer(vendor_id, referrer_id)
+) ENGINE=InnoDB");
+
+@mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_security_audit_log (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    vendor_id INT UNSIGNED NOT NULL DEFAULT 0,
+    actor_type VARCHAR(20) NOT NULL DEFAULT '',
+    actor_ref VARCHAR(190) NOT NULL DEFAULT '',
+    action VARCHAR(80) NOT NULL DEFAULT '',
+    ip_address VARCHAR(45) NOT NULL DEFAULT '',
+    detail TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY vendor_created (vendor_id, created_at),
+    KEY action_created (action, created_at)
+) ENGINE=InnoDB");
+
+@mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_web_sessions (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    session_token_hash CHAR(64) NOT NULL,
+    role ENUM('user','vendor','spadmin') NOT NULL,
+    vendor_id INT UNSIGNED NOT NULL DEFAULT 0,
+    actor_id INT UNSIGNED NOT NULL DEFAULT 0,
+    ip_address VARCHAR(45) NOT NULL DEFAULT '',
+    user_agent_hash CHAR(64) NOT NULL DEFAULT '',
+    expires_at DATETIME NOT NULL,
+    revoked_at DATETIME NULL DEFAULT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_token_hash (session_token_hash),
+    KEY idx_actor (role, vendor_id, actor_id)
+) ENGINE=InnoDB");
+
+@mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_vendor_kyc_documents (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT NOT NULL,
+    doc_type VARCHAR(40) NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    status VARCHAR(12) NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_vendor (vendor_id)
+) ENGINE=InnoDB");
+
+$chk_api_req_dom = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_api_requests LIKE 'api_domain'");
+if ($chk_api_req_dom && mysqli_num_rows($chk_api_req_dom) === 0) {
+    @mysqli_query($connection_server, "ALTER TABLE sas_api_requests ADD COLUMN api_domain VARCHAR(255) AFTER username");
+}
+$chk_dbp_pa = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_databundle_plans LIKE 'price_agent'");
+if ($chk_dbp_pa && mysqli_num_rows($chk_dbp_pa) === 0) {
+    @mysqli_query($connection_server, "ALTER TABLE sas_databundle_plans ADD COLUMN price_agent DECIMAL(10,2) DEFAULT 0.00 AFTER price, ADD COLUMN price_api DECIMAL(10,2) DEFAULT 0.00 AFTER price_agent");
+}
+$chk_dbc_bn = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_databundle_cards LIKE 'brand_name'");
+if ($chk_dbc_bn && mysqli_num_rows($chk_dbc_bn) === 0) {
+    @mysqli_query($connection_server, "ALTER TABLE sas_databundle_cards ADD COLUMN brand_name VARCHAR(100) DEFAULT '' AFTER network, ADD COLUMN custom_price VARCHAR(50) DEFAULT '' AFTER price");
+}
 
 if ($connection_server instanceof mysqli) {
     require_once __DIR__ . '/bc-schema-autoheal.php';

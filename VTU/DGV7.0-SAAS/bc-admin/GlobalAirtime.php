@@ -3,8 +3,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include_once(__DIR__ . "/../func/bc-intl-airtime.php");
-include_once(__DIR__ . "/../func/bc-mail-queue.php");
-include_once(__DIR__ . "/../func/email-design.php");
+include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
 $vid = (int)$get_logged_admin_details['id'];
 $providers = bc_intl_airtime_providers();
@@ -19,8 +18,11 @@ if (isset($_POST['toggle_intl_airtime_service'])) {
         status TINYINT(1) DEFAULT 1,
         UNIQUE KEY vendor_service (vendor_id, service_name)
     )");
-    $exists_q = mysqli_query($connection_server, "SELECT id FROM sas_service_control WHERE vendor_id='$vid' AND service_name='intl_airtime' LIMIT 1");
+    $exists_q = mysqli_query($connection_server, "SELECT id, status FROM sas_service_control WHERE vendor_id='$vid' AND service_name='intl_airtime' LIMIT 1");
+    $prev_status = 1;
     if ($exists_q && mysqli_num_rows($exists_q) > 0) {
+        $prev_row = mysqli_fetch_assoc($exists_q);
+        $prev_status = (int)($prev_row['status'] ?? 1);
         mysqli_query($connection_server, "UPDATE sas_service_control SET status='$new_status' WHERE vendor_id='$vid' AND service_name='intl_airtime'");
     } else {
         mysqli_query($connection_server, "INSERT INTO sas_service_control (vendor_id, service_name, status) VALUES ('$vid', 'intl_airtime', '$new_status')");
@@ -28,9 +30,9 @@ if (isset($_POST['toggle_intl_airtime_service'])) {
     $_SESSION['product_purchase_response'] = $new_status === 1
         ? 'Global Airtime (International Top-Up) enabled for users.'
         : 'Global Airtime disabled for users.';
-    $status_label = $new_status === 1 ? 'Enabled' : 'Disabled';
-    $email_content = bc_pricing_change_email('Global Airtime', 'status', null, null, null, null, $status_label);
-    bc_enqueue_mail_campaign($connection_server, $vid, $email_content['subject'], $email_content['body']);
+    if ($prev_status !== $new_status) {
+        bc_pricing_notify_status($connection_server, $vid, 'intl_airtime', 'Global Airtime (International Top-Up)', ($new_status === 1));
+    }
     header('Location: GlobalAirtime.php');
     exit();
 }
@@ -41,6 +43,9 @@ if (isset($_POST['save_global_airtime_route'])) {
     $usd_ngn = max(100.0, (float)($_POST['usd_ngn_rate'] ?? 1650));
     $use_live_fx = !empty($_POST['use_live_fx']) ? '1' : '0';
 
+    $old_usd_ngn = (float)bc_intl_airtime_get_setting($connection_server, $vid, 'intl_airtime_usd_ngn_rate', '1650');
+    $old_live_fx = bc_intl_airtime_get_setting($connection_server, $vid, 'intl_airtime_use_live_fx', '0') === '1' ? 'Live FX' : 'Manual FX';
+
     $ok1 = bc_intl_airtime_set_active_provider($connection_server, $vid, $chosen);
     $ok2 = bc_intl_airtime_set_setting($connection_server, $vid, 'intl_airtime_usd_ngn_rate', (string)$usd_ngn);
     $ok3 = bc_intl_airtime_set_setting($connection_server, $vid, 'intl_airtime_use_live_fx', $use_live_fx);
@@ -49,8 +54,27 @@ if (isset($_POST['save_global_airtime_route'])) {
     $p_name = $providers[$chosen]['name'] ?? strtoupper($chosen);
     if ($ok1 && $ok2 && $ok3) {
         $_SESSION['product_purchase_response'] = "Active Global Airtime route switched to {$p_name}. Catalog cache refreshed.";
-        $email_content = bc_pricing_change_email("Global Airtime ({$p_name})", 'price', null, "USD Rate: ₦" . number_format($usd_ngn, 2));
-        bc_enqueue_mail_campaign($connection_server, $vid, $email_content['subject'], $email_content['body']);
+        $fx_changes = [];
+        if ($use_live_fx === '0' && abs($usd_ngn - $old_usd_ngn) >= 0.01) {
+            $fx_changes[] = [
+                'label' => 'Global Airtime USD/NGN Exchange Rate',
+                'old' => bc_pricing_fmt_ngn($old_usd_ngn),
+                'new' => bc_pricing_fmt_ngn($usd_ngn),
+                'favorable' => ($usd_ngn < $old_usd_ngn),
+            ];
+        }
+        $new_live_fx_lbl = ($use_live_fx === '1') ? 'Live FX' : 'Manual FX';
+        if ($new_live_fx_lbl !== $old_live_fx) {
+            $fx_changes[] = [
+                'label' => 'FX Pricing Mode',
+                'old' => $old_live_fx,
+                'new' => $new_live_fx_lbl,
+                'favorable' => true,
+            ];
+        }
+        if (!empty($fx_changes)) {
+            bc_pricing_notify_changes($connection_server, $vid, 'intl_airtime', $fx_changes, "Global Airtime ({$p_name})");
+        }
     } else {
         $db_err = ($connection_server instanceof mysqli) ? mysqli_error($connection_server) : '';
         $_SESSION['product_purchase_response'] = "Error: Could not persist Global Airtime routing/FX settings" . ($db_err !== '' ? " ({$db_err})" : ".");
@@ -63,13 +87,44 @@ if (isset($_POST['save_global_airtime_route'])) {
 if (isset($_POST['save_provider_config'])) {
     $slug = strtolower(trim((string)($_POST['provider_slug'] ?? '')));
     if (isset($providers[$slug])) {
+        $old_cfg = bc_intl_airtime_get_provider_config($connection_server, $vid, $slug);
         $saved = bc_intl_airtime_save_provider_config($connection_server, $vid, $slug, $_POST);
         bc_intl_airtime_clear_cache();
         if ($saved) {
             $_SESSION['product_purchase_response'] = $providers[$slug]['name'] . ' credentials & pricing rules saved.';
+            $new_cfg = bc_intl_airtime_get_provider_config($connection_server, $vid, $slug);
             $p_label = $providers[$slug]['name'] ?? ucfirst($slug);
-            $email_content = bc_pricing_change_email("Global Airtime - {$p_label}", 'price');
-            bc_enqueue_mail_campaign($connection_server, $vid, $email_content['subject'], $email_content['body']);
+            $cfg_changes = [];
+            $fields = [
+                'personal_discount_pct' => 'Personal Tier Discount / Markup',
+                'business_discount_pct' => 'Business Tier Discount / Markup',
+                'personal_keep_pct' => 'Personal Margin Share',
+                'business_keep_pct' => 'Business Margin Share',
+                'fx_buffer_pct' => 'FX Buffer Fee',
+            ];
+            foreach ($fields as $fk => $flabel) {
+                $ov = (float)($old_cfg[$fk] ?? 0);
+                $nv = (float)($new_cfg[$fk] ?? 0);
+                if (abs($nv - $ov) >= 0.005) {
+                    $cfg_changes[] = [
+                        'label' => $p_label . ' — ' . $flabel,
+                        'old' => bc_pricing_fmt_pct($ov),
+                        'new' => bc_pricing_fmt_pct($nv),
+                        'favorable' => false,
+                    ];
+                }
+            }
+            if (($old_cfg['discount_mode'] ?? '') !== ($new_cfg['discount_mode'] ?? '')) {
+                $cfg_changes[] = [
+                    'label' => $p_label . ' — Pricing Mode',
+                    'old' => ucwords(str_replace('_', ' ', (string)($old_cfg['discount_mode'] ?? 'fixed'))),
+                    'new' => ucwords(str_replace('_', ' ', (string)($new_cfg['discount_mode'] ?? 'fixed'))),
+                    'favorable' => false,
+                ];
+            }
+            if (!empty($cfg_changes)) {
+                bc_pricing_notify_changes($connection_server, $vid, 'intl_airtime', $cfg_changes, "Global Airtime ({$p_label})");
+            }
         } else {
             $db_err = ($connection_server instanceof mysqli) ? mysqli_error($connection_server) : '';
             $_SESSION['product_purchase_response'] = 'Error: Failed to save ' . $providers[$slug]['name'] . ' settings' . ($db_err !== '' ? ' (' . $db_err . ')' : '.');

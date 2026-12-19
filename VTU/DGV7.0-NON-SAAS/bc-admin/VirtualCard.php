@@ -3,6 +3,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-admin-config.php");
 require_once("../func/bc-virtualcard-flutterwave.php");
+include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
 /**
  * DGV7 §25 — Virtual Card Manager (Flutterwave ONLY).
@@ -17,11 +18,32 @@ if (isset($_POST["update-profit-settings"])) {
     $issuance_profit = mysqli_real_escape_string($connection_server, (float)$_POST["vc_issuance_profit_usd"]);
     $funding_profit = mysqli_real_escape_string($connection_server, (float)$_POST["vc_funding_profit_percent"]);
     $conversion_spread = mysqli_real_escape_string($connection_server, (float)$_POST["vc_conversion_spread"]);
-    $vid = $get_logged_admin_details["id"];
+    $vid = (int)$get_logged_admin_details["id"];
+
+    $old_q = @mysqli_query($connection_server, "SELECT setting_name, setting_value FROM sas_settings WHERE vendor_id='$vid' AND setting_name IN ('vc_issuance_profit_usd','vc_funding_profit_percent','vc_conversion_spread')");
+    $old_vc = [];
+    if ($old_q) { while ($or = mysqli_fetch_assoc($old_q)) $old_vc[$or['setting_name']] = (float)$or['setting_value']; }
+    $old_iss = $old_vc['vc_issuance_profit_usd'] ?? 2.00;
+    $old_fund = $old_vc['vc_funding_profit_percent'] ?? 3.00;
+    $old_spr = $old_vc['vc_conversion_spread'] ?? 0.00;
 
     mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ('$vid', 'vc_issuance_profit_usd', '$issuance_profit') ON DUPLICATE KEY UPDATE setting_value='$issuance_profit'");
     mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ('$vid', 'vc_funding_profit_percent', '$funding_profit') ON DUPLICATE KEY UPDATE setting_value='$funding_profit'");
     mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ('$vid', 'vc_conversion_spread', '$conversion_spread') ON DUPLICATE KEY UPDATE setting_value='$conversion_spread'");
+
+    $vc_changes = [];
+    if (abs((float)$issuance_profit - $old_iss) >= 0.005) {
+        $vc_changes[] = ['label' => 'Virtual Card Issuance Profit (USD)', 'old' => '$' . number_format($old_iss, 2), 'new' => '$' . number_format((float)$issuance_profit, 2), 'favorable' => ((float)$issuance_profit < $old_iss)];
+    }
+    if (abs((float)$funding_profit - $old_fund) >= 0.005) {
+        $vc_changes[] = ['label' => 'Virtual Card Funding Fee', 'old' => bc_pricing_fmt_pct($old_fund), 'new' => bc_pricing_fmt_pct($funding_profit), 'favorable' => ((float)$funding_profit < $old_fund)];
+    }
+    if (abs((float)$conversion_spread - $old_spr) >= 0.005) {
+        $vc_changes[] = ['label' => 'Virtual Card FX Spread (per $1)', 'old' => bc_pricing_fmt_ngn($old_spr), 'new' => bc_pricing_fmt_ngn($conversion_spread), 'favorable' => ((float)$conversion_spread < $old_spr)];
+    }
+    if (!empty($vc_changes)) {
+        bc_pricing_notify_changes($connection_server, $vid, 'virtual-card', $vc_changes);
+    }
 
     $_SESSION["product_purchase_response"] = "Profit Settings Updated Successfully";
     header("Location: " . $_SERVER["REQUEST_URI"]);
