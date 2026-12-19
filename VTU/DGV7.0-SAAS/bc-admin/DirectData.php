@@ -6,6 +6,9 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         include_once(__DIR__ . "/../func/bc-promo-ads.php");
     }
 
+    include_once(__DIR__ . "/../func/bc-mail-queue.php");
+    include_once(__DIR__ . "/../func/email-design.php");
+
     if(isset($_GET["action"]) && isset($_GET["product_id"]) && isset($_GET["val_1"]) && isset($_GET["api_id"])){
         $action = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["action"])));
         $product_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["product_id"])));

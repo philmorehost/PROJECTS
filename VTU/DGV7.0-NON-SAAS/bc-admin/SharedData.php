@@ -5,6 +5,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     if (is_file(__DIR__ . "/../func/bc-promo-ads.php")) {
         include_once(__DIR__ . "/../func/bc-promo-ads.php");
     }
+include_once("../func/bc-mail-queue.php"); include_once("../func/email-design.php");
 
     if(isset($_GET["action"]) && isset($_GET["product_id"]) && isset($_GET["val_1"]) && isset($_GET["api_id"])){
         $action = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["action"])));
@@ -18,12 +19,23 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             foreach($pricing_tables as $table){
                 mysqli_query($connection_server, "UPDATE $table SET status='$new_status' WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
             }
+            // Build product details for email - val_1 contains code like "3gb"
+            $data_size = $val_1;
+            $status_label = ($new_status == 1) ? "Enabled" : "Disabled";
+            $email_content = bc_pricing_change_email("Shared Data", "status", null, null, $data_size, null, $status_label);
+            $recipients = bc_resolve_campaign_recipients($connection_server, $get_logged_admin_details["id"], "active", 0);
+            bc_enqueue_mail_campaign($connection_server, $get_logged_admin_details["id"], $email_content["subject"], $email_content["body"], $recipients, "pricing-change");
             $_SESSION["product_purchase_response"] = "Package status updated successfully.";
     
         } elseif($action == "delete"){
             foreach($pricing_tables as $table){
                 mysqli_query($connection_server, "DELETE FROM $table WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
             }
+            $data_size = $val_1;
+            $status_label = "Deleted";
+            $email_content = bc_pricing_change_email("Shared Data", "delete", null, null, $data_size, null, $status_label);
+            $recipients = bc_resolve_campaign_recipients($connection_server, $get_logged_admin_details["id"], "active", 0);
+            bc_enqueue_mail_campaign($connection_server, $get_logged_admin_details["id"], $email_content["subject"], $email_content["body"], $recipients, "pricing-change");
             $_SESSION["product_purchase_response"] = "Package deleted successfully.";
     
         } else {
@@ -159,6 +171,13 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                     }
                 }
             }
+            // Send email notification for price change
+            $data_size = $product_code_1;
+            $validity = $product_days;
+            $status_label = "Price Updated";
+            $email_content = bc_pricing_change_email("Shared Data", "price", null, null, $data_size, $validity, $status_label);
+            $recipients = bc_resolve_campaign_recipients($connection_server, $get_logged_admin_details["id"], "active", 0);
+            bc_enqueue_mail_campaign($connection_server, $get_logged_admin_details["id"], $email_content["subject"], $email_content["body"], $recipients, "pricing-change");
             //Price Updated Successfully
             $json_response_array = array("desc" => "Price Updated Successfully");
             $json_response_encode = json_encode($json_response_array,true);
