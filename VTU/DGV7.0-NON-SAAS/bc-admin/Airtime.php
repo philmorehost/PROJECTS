@@ -14,12 +14,22 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             foreach($pricing_tables as $table){
                 mysqli_query($connection_server, "UPDATE $table SET status='$new_status' WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$product_id' && api_id='$api_id'");
             }
+            // Email notification for status change
+            $mail_content = bc_pricing_change_email("Airtime (" . strtoupper($product_id) . ")", "status");
+            $recipients = bc_resolve_campaign_recipients();
+            bc_enqueue_mail_campaign($recipients, $mail_content);
+
             $_SESSION["product_purchase_response"] = "Package status updated successfully.";
     
         } elseif($action == "delete"){
             foreach($pricing_tables as $table){
                 mysqli_query($connection_server, "DELETE FROM $table WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$product_id' && api_id='$api_id'");
             }
+            // Email notification for delete action
+            $mail_content = bc_pricing_change_email("Airtime", "delete");
+            $recipients = bc_resolve_campaign_recipients();
+            bc_enqueue_mail_campaign($recipients, $mail_content);
+
             $_SESSION["product_purchase_response"] = "Package deleted successfully.";
     
         } else {
@@ -71,6 +81,9 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
     include_once("../func/bc-product-actions.php");
     handle_product_actions($connection_server, $get_logged_admin_details);
+
+    include_once("../func/bc-mail-queue.php");
+    include_once("../func/email-design.php");
 
     // ─── AI Security Sentinel Hook ───────────────────────────────────────────────
     // Non-breaking: silently skipped if AI is off or sentinel not loaded.
@@ -160,6 +173,16 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                     }
                 }
         	}
+
+	        // Email notification for price update
+	        $old_price = isset($smart_price_array) ? array_reduce($smart_price_array, function($carry, $item) { return $carry ? $carry : $item; }) : null;
+	        $new_price = isset($api_price_array) ? array_reduce($api_price_array, function($carry, $item) { return $carry ? $carry : $item; }) : null;
+	        $price_favors_user = ($old_price && $new_price) ? $old_price > $new_price : false;
+
+	        $mail_content = bc_pricing_change_email("Airtime", "price", $old_price, $new_price, $price_favors_user);
+	        $recipients = bc_resolve_campaign_recipients();
+	        bc_enqueue_mail_campaign($recipients, $mail_content);
+
         	//Price Updated Successfully
         	$json_response_array = array("desc" => "Price Updated Successfully");
         	$json_response_encode = json_encode($json_response_array,true);
@@ -173,7 +196,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         header("Location: ".$_SERVER["REQUEST_URI"]);
         exit;
     }
-    
+
     $csv_price_level_array = [];
     $csv_price_level_array[] = "product_name,personal_level,business_level";
 ?>

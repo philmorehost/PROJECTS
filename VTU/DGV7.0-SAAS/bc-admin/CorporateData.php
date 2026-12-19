@@ -5,7 +5,9 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     if (is_file(__DIR__ . "/../func/bc-promo-ads.php")) {
         include_once(__DIR__ . "/../func/bc-promo-ads.php");
     }
-        
+    include_once("../func/bc-mail-queue.php");
+    include_once("../func/email-design.php");
+
     if(isset($_POST["update-key"])){
         $api_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["api-id"])));
         $apikey = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["api-key"])));

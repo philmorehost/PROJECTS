@@ -3,6 +3,8 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include_once(__DIR__ . "/../func/bc-intl-airtime.php");
+include_once(__DIR__ . "/../func/bc-mail-queue.php");
+include_once(__DIR__ . "/../func/email-design.php");
 
 $vid = (int)$get_logged_admin_details['id'];
 $providers = bc_intl_airtime_providers();
@@ -26,6 +28,9 @@ if (isset($_POST['toggle_intl_airtime_service'])) {
     $_SESSION['product_purchase_response'] = $new_status === 1
         ? 'Global Airtime (International Top-Up) enabled for users.'
         : 'Global Airtime disabled for users.';
+    $status_label = $new_status === 1 ? 'Enabled' : 'Disabled';
+    $email_content = bc_pricing_change_email('Global Airtime', 'status', null, null, null, null, $status_label);
+    bc_enqueue_mail_campaign($connection_server, $vid, $email_content['subject'], $email_content['body']);
     header('Location: GlobalAirtime.php');
     exit();
 }
@@ -44,6 +49,8 @@ if (isset($_POST['save_global_airtime_route'])) {
     $p_name = $providers[$chosen]['name'] ?? strtoupper($chosen);
     if ($ok1 && $ok2 && $ok3) {
         $_SESSION['product_purchase_response'] = "Active Global Airtime route switched to {$p_name}. Catalog cache refreshed.";
+        $email_content = bc_pricing_change_email("Global Airtime ({$p_name})", 'price', null, "USD Rate: ₦" . number_format($usd_ngn, 2));
+        bc_enqueue_mail_campaign($connection_server, $vid, $email_content['subject'], $email_content['body']);
     } else {
         $db_err = ($connection_server instanceof mysqli) ? mysqli_error($connection_server) : '';
         $_SESSION['product_purchase_response'] = "Error: Could not persist Global Airtime routing/FX settings" . ($db_err !== '' ? " ({$db_err})" : ".");
@@ -60,6 +67,9 @@ if (isset($_POST['save_provider_config'])) {
         bc_intl_airtime_clear_cache();
         if ($saved) {
             $_SESSION['product_purchase_response'] = $providers[$slug]['name'] . ' credentials & pricing rules saved.';
+            $p_label = $providers[$slug]['name'] ?? ucfirst($slug);
+            $email_content = bc_pricing_change_email("Global Airtime - {$p_label}", 'price');
+            bc_enqueue_mail_campaign($connection_server, $vid, $email_content['subject'], $email_content['body']);
         } else {
             $db_err = ($connection_server instanceof mysqli) ? mysqli_error($connection_server) : '';
             $_SESSION['product_purchase_response'] = 'Error: Failed to save ' . $providers[$slug]['name'] . ' settings' . ($db_err !== '' ? ' (' . $db_err . ')' : '.');

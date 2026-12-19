@@ -236,15 +236,22 @@ function bc_wallet_notice_email($params) {
 /**
  * §46 — pricing change notification email.
  */
-function bc_pricing_change_email($product_name, $action, $old_price = null, $new_price = null) {
+function bc_pricing_change_email($product_name, $action, $old_price = null, $new_price = null, $data_size = null, $validity = null, $status_label = null) {
     $firstname = '{firstname}';
     $greeting = 'Hello ' . htmlspecialchars($firstname, ENT_QUOTES, 'UTF-8') . ',';
 
-    $subject = 'Price Update: ' . htmlspecialchars($product_name, ENT_QUOTES, 'UTF-8');
-    $summary = 'We have updated the pricing and details for <strong>' . htmlspecialchars($product_name, ENT_QUOTES, 'UTF-8') . '</strong>.';
+    $product_details = "";
+    if ($data_size && $validity) {
+        $product_details = " " . htmlspecialchars($data_size, ENT_QUOTES, 'UTF-8') . " " . htmlspecialchars($validity, ENT_QUOTES, 'UTF-8');
+    }
+
+    $subject = 'Price Update: ' . htmlspecialchars($product_name, ENT_QUOTES, 'UTF-8') . $product_details;
+    $summary = 'We have updated the pricing and details for <strong>' . htmlspecialchars($product_name, ENT_QUOTES, 'UTF-8') . $product_details . '</strong>.';
+
     if ($action === 'status') {
-        $summary = 'The status of <strong>' . htmlspecialchars($product_name, ENT_QUOTES, 'UTF-8') . '</strong> has been updated.';
-        $subject = 'Service Update: ' . htmlspecialchars($product_name, ENT_QUOTES, 'UTF-8');
+        $status_msg = ($status_label) ? " has been " . htmlspecialchars($status_label, ENT_QUOTES, 'UTF-8') : " has been updated.";
+        $summary = 'The <strong>' . htmlspecialchars($product_name, ENT_QUOTES, 'UTF-8') . $product_details . '</strong>' . $status_msg . '.';
+        $subject = 'Service Update: ' . htmlspecialchars($product_name, ENT_QUOTES, 'UTF-8') . $product_details . $status_msg;
     }
 
     $body = '<p style="margin:0 0 10px 0;color:#0f172a;font-size:15px;font-weight:700;">' . $greeting . '</p>'
@@ -254,7 +261,7 @@ function bc_pricing_change_email($product_name, $action, $old_price = null, $new
         $body .= '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:0 0 18px 0;">'
             . '<tr><td style="padding:10px 16px;border-bottom:1px solid #eef2f7;color:#64748b;font-size:13px;">Old Price</td><td align="right" style="padding:10px 16px;border-bottom:1px solid #eef2f7;color:#0f172a;font-size:13.5px;font-weight:600;">' . htmlspecialchars($old_price, ENT_QUOTES, 'UTF-8') . '</td></tr>'
             . '<tr><td style="padding:10px 16px;color:#64748b;font-size:13px;">New Price</td><td align="right" style="padding:10px 16px;color:#0f172a;font-size:13.5px;font-weight:600;">' . htmlspecialchars($new_price, ENT_QUOTES, 'UTF-8') . '</td></tr>'
-            . '</table>';
+46            . '</table>';
     }
 
     $body .= '<p style="margin:0;color:#64748b;font-size:12.5px;line-height:1.5;">Check your dashboard for the latest pricing and service updates.</p>';
