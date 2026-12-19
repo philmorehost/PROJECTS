@@ -2,6 +2,8 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-admin-config.php");
+    include_once(__DIR__ . "/../func/bc-mail-queue.php");
+    include_once(__DIR__ . "/../func/email-design.php");
     if (is_file(__DIR__ . "/../func/bc-promo-ads.php")) {
         include_once(__DIR__ . "/../func/bc-promo-ads.php");
     }
@@ -18,12 +20,18 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             foreach($pricing_tables as $table){
                 mysqli_query($connection_server, "UPDATE $table SET status='$new_status' WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
             }
+            $email_content = bc_pricing_change_email("SME Data", "status");
+            $recipients = bc_resolve_campaign_recipients($connection_server, $get_logged_admin_details["id"], 'active', 0);
+            bc_enqueue_mail_campaign($connection_server, $get_logged_admin_details["id"], $email_content['subject'], $email_content['body'], $recipients, 'pricing-change');
             $_SESSION["product_purchase_response"] = "Package status updated successfully.";
     
         } elseif($action == "delete"){
             foreach($pricing_tables as $table){
                 mysqli_query($connection_server, "DELETE FROM $table WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$product_id' && val_1='$val_1' && api_id='$api_id'");
             }
+            $email_content = bc_pricing_change_email("SME Data", "delete");
+            $recipients = bc_resolve_campaign_recipients($connection_server, $get_logged_admin_details["id"], 'active', 0);
+            bc_enqueue_mail_campaign($connection_server, $get_logged_admin_details["id"], $email_content['subject'], $email_content['body'], $recipients, 'pricing-change');
             $_SESSION["product_purchase_response"] = "Package deleted successfully.";
     
         } else {
@@ -173,7 +181,18 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         header("Location: ".$_SERVER["REQUEST_URI"]);
         exit;
     }
-    
+
+    // Email notification integration - trigger after each pricing/status/product change
+    if (isset($_SESSION["product_purchase_response"])) {
+        $response = $_SESSION["product_purchase_response"];
+        if (strpos($response, "Price Updated") !== false || strpos($response, "Service Update") !== false || strpos($response, "Package status") !== false || strpos($response, "Package deleted") !== false) {
+            $email_content = bc_pricing_change_email("SME Data", "price");
+            $recipients = bc_resolve_campaign_recipients($connection_server, $get_logged_admin_details["id"], 'active', 0);
+            bc_enqueue_mail_campaign($connection_server, $get_logged_admin_details["id"], $email_content['subject'], $email_content['body'], $recipients, 'pricing-change');
+            unset($_SESSION["product_purchase_response"]);
+        }
+    }
+
     $csv_price_level_array = [];
     $csv_price_level_array[] = "product_name,personal_level,business_level,days";
     
