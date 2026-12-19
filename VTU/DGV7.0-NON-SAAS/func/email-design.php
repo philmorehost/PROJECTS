@@ -335,30 +335,33 @@ function bc_pricing_change_email($product_name_or_params, $action = 'price', $ol
         $max_rows = 15;
         $shown = array_slice($changes, 0, $max_rows);
         $extra_count = max(0, count($changes) - count($shown)) + max(0, (int)($params['extra_count'] ?? 0));
-        $rows_html .= '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:0 0 18px 0;">'
-            . '<tr>'
-            . '<td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;font-family:Arial,Helvetica,sans-serif;">Item / Tier</td>'
-            . '<td align="right" style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;font-family:Arial,Helvetica,sans-serif;">Previous</td>'
-            . '<td align="right" style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;font-family:Arial,Helvetica,sans-serif;">New Rate</td>'
-            . '</tr>';
-        $shown_count = count($shown);
-        foreach ($shown as $idx => $ch) {
+        $rows_html .= '<p style="margin:0 0 10px 0;color:#0f172a;font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase;font-family:Arial,Helvetica,sans-serif;">Updated Rates</p>';
+        foreach ($shown as $ch) {
             if (!is_array($ch)) continue;
             $lbl = htmlspecialchars((string)($ch['label'] ?? $display_target), ENT_QUOTES, 'UTF-8');
             $old_v = htmlspecialchars((string)($ch['old'] ?? '-'), ENT_QUOTES, 'UTF-8');
             $new_v = htmlspecialchars((string)($ch['new'] ?? '-'), ENT_QUOTES, 'UTF-8');
-            $border_css = ($idx < $shown_count - 1 || $extra_count > 0) ? 'border-bottom:1px solid #eef2f7;' : '';
-            $new_color = !empty($ch['favorable']) ? '#15803d' : '#0f172a';
-            $rows_html .= '<tr>'
-                . '<td style="padding:10px 14px;' . $border_css . 'color:#0f172a;font-size:13px;font-weight:600;font-family:Arial,Helvetica,sans-serif;vertical-align:top;word-break:break-word;">' . $lbl . '</td>'
-                . '<td align="right" style="padding:10px 14px;' . $border_css . 'color:#64748b;font-size:12.5px;font-family:Arial,Helvetica,sans-serif;vertical-align:top;white-space:nowrap;">' . $old_v . '</td>'
-                . '<td align="right" style="padding:10px 14px;' . $border_css . 'color:' . $new_color . ';font-size:13px;font-weight:700;font-family:Arial,Helvetica,sans-serif;vertical-align:top;white-space:nowrap;">' . $new_v . '</td>'
-                . '</tr>';
+            $is_favorable = !empty($ch['favorable']);
+            $is_percent = (substr(rtrim((string)($ch['old'] ?? '')), -1) === '%') || (substr(rtrim((string)($ch['new'] ?? '')), -1) === '%');
+            $direction_label = $is_favorable
+                ? ($is_percent ? 'Higher discount' : 'Lower price')
+                : ($is_percent ? 'Lower discount' : 'Higher price');
+            $direction_bg = $is_favorable ? '#dcfce7' : '#fef3c7';
+            $direction_fg = $is_favorable ? '#166534' : '#92400e';
+            $new_color = $is_favorable ? '#15803d' : '#0f172a';
+            $rows_html .= '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:100%;border-collapse:separate;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:12px;margin:0 0 12px 0;">'
+                . '<tr><td colspan="2" style="padding:14px 16px 10px 16px;border-bottom:1px solid #eef2f7;color:#0f172a;font-size:14px;font-weight:700;line-height:1.45;font-family:Arial,Helvetica,sans-serif;word-break:break-word;">' . $lbl . '<br/><span style="display:inline-block;margin-top:7px;padding:3px 9px;background-color:' . $direction_bg . ';color:' . $direction_fg . ';border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;font-family:Arial,Helvetica,sans-serif;">' . $direction_label . '</span></td></tr>'
+                . '<tr>'
+                . '<td width="46%" style="padding:10px 16px;border-bottom:1px solid #eef2f7;color:#64748b;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;font-family:Arial,Helvetica,sans-serif;vertical-align:middle;">Previous rate</td>'
+                . '<td align="right" style="padding:10px 16px;border-bottom:1px solid #eef2f7;color:#64748b;font-size:13px;font-weight:600;line-height:1.45;font-family:Arial,Helvetica,sans-serif;vertical-align:middle;word-break:break-word;">' . $old_v . '</td>'
+                . '</tr><tr>'
+                . '<td width="46%" style="padding:10px 16px;color:#0f172a;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;font-family:Arial,Helvetica,sans-serif;vertical-align:middle;">New rate</td>'
+                . '<td align="right" style="padding:10px 16px;color:' . $new_color . ';font-size:15px;font-weight:800;line-height:1.45;font-family:Arial,Helvetica,sans-serif;vertical-align:middle;word-break:break-word;">' . $new_v . '</td>'
+                . '</tr></table>';
         }
         if ($extra_count > 0) {
-            $rows_html .= '<tr><td colspan="3" style="padding:10px 14px;color:#475569;font-size:12.5px;font-family:Arial,Helvetica,sans-serif;text-align:center;">+ ' . (int)$extra_count . ' more item(s) updated. View the full live schedule on your dashboard.</td></tr>';
+            $rows_html .= '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:100%;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:0 0 12px 0;"><tr><td style="padding:12px 16px;color:#475569;font-size:13px;line-height:1.5;font-family:Arial,Helvetica,sans-serif;text-align:center;">+ ' . (int)$extra_count . ' more item(s) updated. View the full live schedule on your dashboard.</td></tr></table>';
         }
-        $rows_html .= '</table>';
     }
 
     $note_html = '';
@@ -380,7 +383,7 @@ function bc_pricing_change_email($product_name_or_params, $action = 'price', $ol
         $cta_label = trim((string)($params['cta_label'] ?? ($kind === 'price' ? 'View Live Pricing' : 'Open Dashboard')));
         $cta_url_e = htmlspecialchars($cta_url, ENT_QUOTES, 'UTF-8');
         $cta_label_e = htmlspecialchars($cta_label, ENT_QUOTES, 'UTF-8');
-        $cta_html = '<table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;"><tr><td align="center" style="border-radius:8px;background-color:' . $accent_color . ';"><a href="' . $cta_url_e . '" style="display:inline-block;padding:11px 22px;color:#ffffff;font-size:13.5px;font-weight:700;text-decoration:none;font-family:Arial,Helvetica,sans-serif;">' . $cta_label_e . '</a></td></tr></table>';
+        $cta_html = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:100%;margin:0 0 18px 0;"><tr><td align="center" style="padding:0 12px;"><table role="presentation" cellspacing="0" cellpadding="0" border="0" style="max-width:100%;border-radius:999px;background-color:' . $accent_color . ';"><tr><td align="center"><a href="' . $cta_url_e . '" style="display:inline-block;padding:12px 22px;color:#ffffff;font-size:13.5px;font-weight:700;line-height:1.3;text-decoration:none;font-family:Arial,Helvetica,sans-serif;word-break:break-word;">' . $cta_label_e . '</a></td></tr></table></td></tr></table>';
     }
 
     $preheader = htmlspecialchars($preheader_txt, ENT_QUOTES, 'UTF-8');
@@ -391,7 +394,7 @@ function bc_pricing_change_email($product_name_or_params, $action = 'price', $ol
         . '<span style="display:inline-block;padding:4px 12px;background-color:' . $pill_bg . ';color:' . $accent_color . ';border-radius:999px;font-size:11px;font-weight:700;letter-spacing:1px;font-family:Arial,Helvetica,sans-serif;">' . $badge_label . '</span>'
         . '<div style="margin-top:10px;color:#0f172a;font-size:19px;font-weight:800;letter-spacing:-0.2px;font-family:Arial,Helvetica,sans-serif;">' . $headline . '</div>'
         . '</td></tr></table>'
-        . '<p style="margin:0 0 18px 0;color:#475569;font-size:14.5px;line-height:1.6;">' . $summary_html . '</p>'
+        . '<p style="margin:0 0 18px 0;color:#475569;font-size:14.5px;line-height:1.6;font-family:Arial,Helvetica,sans-serif;">' . $summary_html . '</p>'
         . $rows_html
         . $note_html
         . $cta_html

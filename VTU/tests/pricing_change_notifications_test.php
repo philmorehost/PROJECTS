@@ -183,6 +183,21 @@ p_assert('bc_pricing_change_email rich price subject non-empty', strpos($em1['su
 p_assert('bc_pricing_change_email rich price single-line body', strpos($em1['body'], "\n") === false);
 p_assert('bc_pricing_change_email forbids flex/gradient', stripos($em1['body'], 'display:flex') === false && stripos($em1['body'], 'linear-gradient') === false);
 p_assert('bc_pricing_change_email contains old & new prices', strpos($em1['body'], '₦300.00') !== false && strpos($em1['body'], '₦260.00') !== false);
+p_assert('pricing email uses full-width fluid tables', substr_count($em1['body'], 'width="100%"') >= 3 && strpos($em1['body'], 'max-width:100%') !== false);
+p_assert('pricing email renders stacked cards instead of a narrow three-column grid', strpos($em1['body'], 'Updated Rates') !== false && strpos($em1['body'], 'Previous rate') !== false && strpos($em1['body'], 'New rate') !== false && strpos($em1['body'], 'Item / Tier') === false);
+p_assert('pricing email permits wrapping on narrow screens', strpos($em1['body'], 'white-space:nowrap') === false && strpos($em1['body'], 'word-break:break-word') !== false);
+p_assert('price changes state direction clearly', strpos($em1['body'], 'Lower price') !== false && strpos($em1['body'], 'Higher price') !== false);
+
+$emPercent = bc_pricing_change_email([
+    'service' => 'Airtime',
+    'action' => 'price',
+    'changes' => [
+        ['label' => 'MTN Airtime', 'old' => '2%', 'new' => '3%', 'favorable' => true],
+    ],
+    'cta_url' => 'https://testvtu.example.com/web/Airtime.php',
+]);
+p_assert('discount changes describe discount direction', strpos($emPercent['body'], 'Higher discount') !== false && strpos($emPercent['body'], '2%') !== false && strpos($emPercent['body'], '3%') !== false);
+p_assert('pricing cards keep a single full-width action button', substr_count($emPercent['body'], 'View Live Pricing') === 1);
 
 // Test status & deleted emails
 $emStatus = bc_pricing_change_email(['service' => 'MTN Direct Data', 'action' => 'disabled']);
