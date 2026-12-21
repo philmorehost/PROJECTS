@@ -8,6 +8,7 @@
     var successBox     = document.getElementById('otp-success');
     var countdownEl    = document.getElementById('otp-countdown');
     var verifyingEl    = document.getElementById('otp-verifying');
+    var verifyBtn      = document.getElementById('otp-verify-btn');
     var resendBtn      = document.getElementById('otp-resend-btn');
     var emailHint      = document.getElementById('otp-email-hint');
     var countdownTimer = null;
@@ -85,12 +86,30 @@
             if (e.key === 'Backspace' && box.value === '' && i > 0) {
                 digits[i - 1].focus();
                 digits[i - 1].value = '';
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                verifyOTP();
             }
         });
         box.addEventListener('input', function(e) {
-            // Keep only last typed digit (handles mobile paste of single char)
+            // Handle OS one-time-code autofill / multi-digit insertion into a box
             var val = box.value.replace(/\D/g, '');
-            box.value = val ? val.slice(-1) : '';
+            if (val.length > 1) {
+                var slice = val.slice(0, digits.length);
+                for (var j = 0; j < digits.length; j++) {
+                    digits[j].value = slice[j] || '';
+                    digits[j].style.borderColor = digits[j].value ? '#4154f1' : '#dee2e6';
+                }
+                clearMessages();
+                if (slice.length >= digits.length) {
+                    digits[digits.length - 1].focus();
+                    verifyOTP();
+                } else {
+                    digits[slice.length].focus();
+                }
+                return;
+            }
+            box.value = val;
             box.style.borderColor = box.value ? '#4154f1' : '#dee2e6';
             clearMessages();
 
@@ -157,15 +176,20 @@
                     }
                 } else if (res.status === 'immediate') {
                     // Branch DG6.87: OTP disabled, account created immediately
-                    Swal.fire({
-                        title: 'Success!',
-                        text: res.message || 'Account created successfully!',
-                        icon: 'success',
-                        timer: 2000,
-                        showConfirmButton: false
-                    }).then(() => {
-                        window.location.href = res.redirect || 'SecurityPIN.php';
-                    });
+                    var nextUrl = res.redirect || '/web/SecurityPIN.php';
+                    if (typeof Swal !== 'undefined' && Swal && typeof Swal.fire === 'function') {
+                        Swal.fire({
+                            title: 'Success!',
+                            text: res.message || 'Account created successfully!',
+                            icon: 'success',
+                            timer: 2000,
+                            showConfirmButton: false
+                        }).then(function () {
+                            window.location.href = nextUrl;
+                        });
+                    } else {
+                        window.location.href = nextUrl;
+                    }
                 } else {
                     if (isResend) {
                         showError(res.message || 'Failed to resend OTP.');
@@ -191,9 +215,13 @@
     function verifyOTP() {
         if (verifying || sending) return;
         var otp = getOTPValue();
-        if (otp.length !== 6) return;
+        if (otp.length !== 6) {
+            showError('Please enter the 6-digit verification code.');
+            return;
+        }
         verifying = true;
         digits.forEach(function(d){ d.disabled = true; });
+        if (verifyBtn) verifyBtn.disabled = true;
         verifyingEl.style.display = 'block';
         clearMessages();
 
@@ -201,7 +229,7 @@
         fd.append('otp', otp);
         fd.append('_csrf_token',regForm.elements.namedItem('_csrf_token').value);
 
-        fetch('/web/api/verify-reg-otp.php', { method: 'POST', body: fd, credentials:'same-origin' })
+        fetch('/web/api/verify-reg-otp.php', { method: 'POST', body: fd, credentials:'same-origin', headers:{'X-Requested-With':'XMLHttpRequest'} })
             .then(function(r){ return r.json(); })
             .then(function(res) {
                 verifyingEl.style.display = 'none';
@@ -211,7 +239,7 @@
                     showSuccess('✅ ' + (res.message || 'Account created!') + ' Redirecting…');
                     clearInterval(countdownTimer);
                     setTimeout(function(){
-                        window.location.href = res.redirect || 'SecurityPIN.php';
+                        window.location.href = res.redirect || '/web/SecurityPIN.php';
                     }, 800);
                 } else {
                     // Wrong OTP — shake boxes, clear, re-focus
@@ -219,6 +247,7 @@
                         d.style.borderColor = '#dc3545';
                         d.disabled = false;
                     });
+                    if (verifyBtn) verifyBtn.disabled = false;
                     showError(res.message || 'Incorrect code. Please try again.');
                     clearDigits();
                     digits[0].focus();
@@ -228,15 +257,25 @@
             .catch(function() {
                 verifyingEl.style.display = 'none';
                 digits.forEach(function(d){ d.disabled = false; });
+                if (verifyBtn) verifyBtn.disabled = false;
                 showError('Network error. Please try again.');
                 verifying = false;
             });
     }
 
+    if (verifyBtn) {
+        verifyBtn.addEventListener('click', function() {
+            verifyOTP();
+        });
+    }
+
     // ── Intercept form submit ──────────────────────────────────────────────
-    regForm.addEventListener('submit', function(e) {
-        e.preventDefault();
-        sendOTP(false);
-    });
+    if (regForm) {
+        regForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            sendOTP(false);
+        });
+        window.__bcRegOtpBound = true;
+    }
 
 })();
