@@ -48,8 +48,8 @@ foreach ($editions as $ed) {
     $fund_pos = strpos($dash, 'href="Fund.php"');
     $gate_pos = strrpos(substr($dash, 0, $fund_pos), 'if ($bc_is_saas_ed)');
     dv_check("$ed Add Funds is SAAS-gated", $fund_pos !== false && $gate_pos !== false && ($fund_pos - $gate_pos) < 400);
-    // standalone subscription CTA falls back to the portal snapshot
-    dv_check("$ed dashboard has the standalone subscription fallback", strpos($dash, 'View Subscription') !== false);
+    // subscription card & portal action are SAAS-only (omitted in NON-SAAS)
+    dv_check("$ed Subscription Plan card is SAAS-gated", strpos($dash, 'Subscription Plan (SAAS only)') !== false);
     dv_check("$ed RenewSubscription link is SAAS-gated", substr_count($dash, 'RenewSubscription.php') === 1);
     // the add-on store is a SAAS surface
     $addon_pos = strpos($dash, 'Mobile App Addons');
