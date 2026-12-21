@@ -531,6 +531,7 @@ if (!function_exists('bc_adm_head')) {
     bc_app_css($brand);
     bc_adm_css($brand, $area);
     ?>
+    <script data-pk-shell-script="1">(function(){try{if(localStorage.getItem('bc_adm_theme')==='dark'){document.documentElement.classList.add('dark');}}catch(e){}})();</script>
 </head>
         <?php
     }
@@ -705,6 +706,139 @@ if (!function_exists('bc_adm_css')) {
             .pk-app__main { margin-left: 0 !important; }
             .pk-app__wrap { padding: 0 !important; }
         }
+        /* DataGifting DGV7.0 Admin Shell Redesign (2026-11): refined sidebar, frosted topbar & dark mode */
+        :root { --wash: #f4f7fb; --side-w: 264px; }
+        body { background: var(--wash); color: var(--ink); }
+        .pk-app__side { width: var(--side-w); border-right: 1px solid rgba(226, 232, 240, .85); }
+        .pk-app__brand { min-height: 64px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+        .pk-app__mark {
+            width: 36px; height: 36px; border-radius: 12px;
+            background: linear-gradient(135deg, var(--brand), color-mix(in srgb, var(--brand) 68%, #4f46e5));
+            color: var(--brand-fg, #fff);
+            box-shadow: 0 8px 18px -6px color-mix(in srgb, var(--brand) 55%, transparent);
+        }
+        .pk-app__brandtxt { font-size: .86rem; font-weight: 800; letter-spacing: -.015em; }
+        .pk-app__brandsub {
+            display: inline-block; width: fit-content; margin-top: 3px; padding: 1px 6px; border-radius: 5px;
+            font-size: 9px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase;
+            background: rgba(var(--bs-primary-rgb), .10); color: var(--brand-ink);
+            border: 1px solid rgba(var(--bs-primary-rgb), .22);
+        }
+        .pk-app__nav { padding: 14px 12px 18px; }
+        .pk-app__nav .pk-app__grouphead { font-size: 10px; letter-spacing: .12em; padding: 16px 12px 6px; }
+        .pk-app__glink {
+            padding: 9px 12px; border-radius: 12px; font-size: .8rem; font-weight: 600;
+            color: var(--muted); transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+        }
+        .pk-app__glink:hover { color: var(--ink); background: var(--wash); text-decoration: none; }
+        .pk-app__glink .pk-app__gicon { background: transparent; color: var(--muted); width: 22px; height: 22px; border-radius: 6px; font-size: .95rem; }
+        .pk-app__glink:hover .pk-app__gicon { color: var(--brand-ink); }
+        .pk-app__glink.is-active:not([data-pk-adm-group]) {
+            background: linear-gradient(90deg, var(--brand), color-mix(in srgb, var(--brand) 72%, #4f46e5));
+            color: var(--brand-fg, #fff) !important;
+            box-shadow: 0 10px 22px -10px color-mix(in srgb, var(--brand) 72%, transparent);
+        }
+        .pk-app__glink.is-active:not([data-pk-adm-group]) .pk-app__gicon { background: rgba(255,255,255,.16); color: var(--brand-fg, #fff); }
+        .pk-app__glink[data-pk-adm-group].is-active,
+        .pk-app__glink[data-pk-adm-group][aria-expanded="true"] {
+            background: rgba(var(--bs-primary-rgb), .08); color: var(--brand-ink);
+        }
+        .pk-app__glink[data-pk-adm-group].is-active .pk-app__gicon,
+        .pk-app__glink[data-pk-adm-group][aria-expanded="true"] .pk-app__gicon {
+            background: transparent; color: var(--brand-ink);
+        }
+        .pk-app__sub.pk-adm__side-sub { padding: 3px 0 6px 38px; }
+        .pk-app__slink { font-size: .74rem; padding: 6px 10px; border-radius: 8px; }
+        .pk-app__user {
+            margin: 10px 12px 12px; padding: 10px 12px; border-radius: 12px;
+            background: var(--wash); border: 1px solid var(--line);
+        }
+        .pk-app__user:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); text-decoration: none; }
+        .pk-app__user .pk-app__avatar {
+            background: linear-gradient(135deg, var(--brand), color-mix(in srgb, var(--brand) 65%, #4f46e5));
+        }
+        .pk-app__top {
+            min-height: 64px; padding: 10px 24px;
+            background: rgba(255, 255, 255, .86);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            border-bottom: 1px solid rgba(226, 232, 240, .85);
+        }
+        .pk-app__top .pk-app__title { font-size: .98rem; font-weight: 800; letter-spacing: -.015em; line-height: 1.2; }
+        .pk-app__top .pk-app__crumb { font-size: .7rem; margin-top: 1px; }
+        .pk-adm-iconbtn {
+            position: relative; display: inline-flex; align-items: center; justify-content: center;
+            width: 38px; height: 38px; padding: 0; border-radius: 999px;
+            border: 1px solid var(--line); background: var(--wash); color: var(--ink);
+            font-size: .95rem; cursor: pointer; transition: background .15s ease, border-color .15s ease, transform .15s ease;
+        }
+        .pk-adm-iconbtn:hover { background: var(--surface); border-color: var(--brand); transform: translateY(-1px); }
+        .pk-adm-iconbtn--theme { border-radius: 12px; }
+        .pk-adm-iconbtn__badge {
+            position: absolute; top: -3px; right: -3px; min-width: 17px; height: 17px; padding: 0 4px;
+            border-radius: 999px; background: #ef4444; color: #fff; font-size: .64rem; font-weight: 800;
+            display: inline-flex; align-items: center; justify-content: center;
+            border: 2px solid var(--surface); line-height: 1;
+        }
+        .pk-adm__me {
+            border-radius: 999px; padding: 4px 12px 4px 4px; background: var(--wash);
+            border: 1px solid var(--line); gap: 9px;
+        }
+        .pk-adm__me .pk-app__avatar {
+            width: 30px; height: 30px; font-size: .78rem;
+            background: linear-gradient(135deg, var(--brand), color-mix(in srgb, var(--brand) 65%, #4f46e5));
+        }
+        .pk-adm__mename { font-size: .76rem; line-height: 1.2; }
+        .pk-adm__merole { font-size: .64rem; line-height: 1.1; }
+        .pk-app__foot {
+            border-top: 1px solid var(--line); padding: 16px 24px 22px;
+            display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+            font-size: .76rem; color: var(--muted);
+        }
+        .pk-app__foot a { font-weight: 700; color: var(--ink); text-decoration: underline; }
+        .pk-app__foot a:hover { color: var(--brand-ink); }
+        #pkAdmThemeBtn .pk-theme-sun { display: none; }
+        html.dark #pkAdmThemeBtn .pk-theme-sun { display: inline-block; }
+        html.dark #pkAdmThemeBtn .pk-theme-moon { display: none; }
+        html.dark {
+            color-scheme: dark;
+            --wash: #020617;
+            --surface: #0f172a;
+            --line: #1e293b;
+            --ink: #f1f5f9;
+            --muted: #94a3b8;
+            --wash-rgb: 15, 23, 42;
+            --ink-rgb: 241, 245, 249;
+            --muted-rgb: 148, 163, 184;
+            --shadow: 0 20px 48px rgba(0, 0, 0, .5);
+        }
+        html.dark .pk-app__bg {
+            background:
+                radial-gradient(760px 420px at 8% -6%, rgba(var(--bs-primary-rgb), .18), transparent 70%),
+                radial-gradient(720px 460px at 94% 6%, rgba(var(--bs-primary-rgb), .12), transparent 70%),
+                #020617;
+        }
+        html.dark .pk-app__side { background: #0f172a; border-right-color: #1e293b; }
+        html.dark .pk-app__top { background: rgba(15, 23, 42, .86); border-bottom-color: #1e293b; }
+        html.dark .pk-adm-iconbtn,
+        html.dark .pk-adm__me,
+        html.dark .pk-app__user { background: #1e293b; border-color: #334155; color: #f1f5f9; }
+        html.dark .pk-app__menu,
+        html.dark .pk-app__wrap .dropdown-menu { background: #0f172a; border-color: #1e293b; }
+        html.dark .pk-app__wrap .card { background: #0f172a; border-color: #1e293b; color: #f1f5f9; }
+        html.dark .pk-app__wrap .table { color: #e2e8f0; }
+        html.dark .pk-app__wrap .table thead th,
+        html.dark .pk-app__wrap .bg-light { background: #1e293b !important; color: #cbd5e1 !important; border-color: #334155 !important; }
+        html.dark .pk-app__wrap .table td,
+        html.dark .pk-app__wrap .table th { border-color: #1e293b !important; }
+        html.dark .pk-app__wrap .text-dark { color: #f1f5f9 !important; }
+        html.dark .pk-app__wrap .bg-white { background: #0f172a !important; }
+        html.dark .pk-app__wrap .form-control,
+        html.dark .pk-app__wrap .form-select { background: #1e293b; border-color: #334155; color: #f1f5f9; }
+        html.dark .pk-app__wrap .modal-content { background: #0f172a; color: #f1f5f9; border: 1px solid #1e293b; }
+        @media (max-width: 767.98px) {
+            .pk-app__top { padding: 10px 14px; }
+            .pk-adm__me { padding: 0; }
+        }
         </style>
         <?php
     }
@@ -841,6 +975,10 @@ if (!function_exists('bc_adm_topbar')) {
         <p class="pk-app__crumb" id="pkAdmTopCrumb"<?php echo $crumb === '' ? ' hidden' : ''; ?>><?php echo htmlspecialchars($crumb); ?></p>
     </div>
     <div class="pk-app__actions">
+        <button class="pk-adm-iconbtn pk-adm-iconbtn--theme" type="button" id="pkAdmThemeBtn" title="Toggle Light/Dark Mode" aria-label="Toggle Light/Dark Mode">
+            <i class="bi bi-sun pk-theme-sun" aria-hidden="true"></i>
+            <i class="bi bi-moon pk-theme-moon" aria-hidden="true"></i>
+        </button>
         <?php if ($area === 'admin' && $bc_top_saas): ?>
             <a class="pk-app__action" href="<?php echo htmlspecialchars(bc_adm_url('VendorPortal.php', $area)); ?>"><?php echo bc_adm_icon('globe'); ?> Portal</a>
         <?php endif; ?>
@@ -854,10 +992,10 @@ if (!function_exists('bc_adm_topbar')) {
             <?php endforeach; ?>
         <?php endif; ?>
         <div class="pk-app__profile" style="position:relative;">
-            <button class="pk-app__action" type="button" id="pkAdmNotice" aria-expanded="false" aria-haspopup="true" title="Compliance & System Notifications">
+            <button class="pk-adm-iconbtn" type="button" id="pkAdmNotice" aria-expanded="false" aria-haspopup="true" title="Compliance & System Notifications" aria-label="Notifications">
                 <?php echo bc_adm_icon('bell'); ?>
                 <?php if ((int)$adm_notifs['unread'] > 0): ?>
-                    <span id="pkAdmNoticeBadge" style="background:#ef4444;color:#fff;border-radius:999px;padding:1px 6px;font-size:.68rem;font-weight:700;margin-left:3px;"><?php echo (int)$adm_notifs['unread'] > 9 ? '9+' : (int)$adm_notifs['unread']; ?></span>
+                    <span id="pkAdmNoticeBadge" class="pk-adm-iconbtn__badge"><?php echo (int)$adm_notifs['unread'] > 9 ? '9+' : (int)$adm_notifs['unread']; ?></span>
                 <?php endif; ?>
             </button>
             <div class="pk-app__menu" id="pkAdmNoticeMenu" role="dialog" aria-label="Notifications" style="max-width:360px;width:92vw;max-height:420px;overflow-y:auto;">
@@ -1373,6 +1511,15 @@ if (!function_exists('bc_adm_foot')) {
             }
         });
     });
+
+    // Light/Dark theme toggle.
+    var admThemeBtn = document.getElementById('pkAdmThemeBtn');
+    if (admThemeBtn) {
+        admThemeBtn.addEventListener('click', function () {
+            var isDark = document.documentElement.classList.toggle('dark');
+            try { localStorage.setItem('bc_adm_theme', isDark ? 'dark' : 'light'); } catch (e) {}
+        });
+    }
 
     // Profile & notification menus.
     var admNotice = document.getElementById('pkAdmNotice');
