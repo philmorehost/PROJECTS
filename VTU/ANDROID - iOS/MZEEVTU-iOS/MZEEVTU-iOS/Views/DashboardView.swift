@@ -243,6 +243,15 @@ struct DashboardView: View {
         if hasService("finpay") {
             items.append(HomeShortcutTile(id: "finpay", title: "FinPay", icon: "arrow.left.arrow.right.circle", destination: AnyView(FinPayView())))
         }
+        if hasService("airtime") || hasService("intl_airtime") {
+            items.append(HomeShortcutTile(id: "airtime_group", title: "Airtime", icon: "phone.fill", destination: AnyView(serviceList(group: nil, slugs: ["airtime", "intl_airtime"], title: "Airtime"))))
+        }
+        if hasService("data") {
+            items.append(HomeShortcutTile(id: "data", title: "Data", icon: "wifi", destination: AnyView(DataView())))
+        }
+        if hasService("cable") || hasService("electric") || hasService("exam") || hasService("betting") {
+            items.append(HomeShortcutTile(id: "utility_group", title: "Utility", icon: "bolt.fill", destination: AnyView(serviceList(group: nil, slugs: ["cable", "electric", "exam", "betting"], title: "Utility"))))
+        }
         if hasGroup("VTU") {
             items.append(HomeShortcutTile(id: "vtu", title: "VTU", icon: "square.grid.2x2", destination: AnyView(serviceList(group: "VTU"))))
         }
@@ -307,24 +316,75 @@ struct DashboardView: View {
             }
         }.padding(22).background(brandTheme.surface).cornerRadius(28)
     }
-    private func serviceList(group: String?) -> some View {
-        let filtered = services.filter { group == nil || $0.group == group }
+    private func serviceIcon(for slug: String) -> String {
+        switch slug {
+        case "airtime": return "phone.fill"
+        case "intl_airtime": return "globe"
+        case "data": return "wifi"
+        case "cable": return "tv"
+        case "electric": return "bolt.fill"
+        case "exam": return "graduationcap"
+        case "betting": return "sportscourt"
+        case "sms": return "envelope.fill"
+        case "print": return "printer.fill"
+        case "crypto": return "bitcoinsign.circle"
+        case "cards", "giftcards": return "creditcard"
+        case "finpay": return "arrow.left.arrow.right.circle"
+        case "international": return "globe"
+        case "tuition": return "graduationcap"
+        case "esim": return "simcard"
+        case "pos": return "creditcard.and.123"
+        default: return "square.grid.2x2"
+        }
+    }
+    private func serviceDisplayTitle(for service: MobileService, groupedBySlugs: Bool) -> String {
+        if groupedBySlugs && service.id == "airtime" { return "Local Airtime" }
+        return service.title
+    }
+    private func serviceList(group: String?, slugs: [String]? = nil, title: String? = nil) -> some View {
+        let filtered: [MobileService] = {
+            if let slugs = slugs {
+                return slugs.compactMap { slug in services.first(where: { $0.id == slug }) }
+            }
+            return services.filter { group == nil || $0.group == group }
+        }()
         return List {
             if filtered.isEmpty {
                 Text(services.isEmpty ? "Services unavailable. Refresh Home to retry." : "No services are enabled for this category.")
             }
-            ForEach(Array(Set(filtered.map { $0.group })).sorted(), id: \.self) { category in
-                Section(header: Text(category)) {
-                    ForEach(filtered.filter { $0.group == category }) { service in
+            if slugs != nil {
+                Section(header: Text(title ?? "Services")) {
+                    ForEach(filtered) { service in
+                        let label = serviceDisplayTitle(for: service, groupedBySlugs: true)
                         if let dest = nativeView(for: service.id) {
-                            NavigationLink(service.title, destination: dest)
+                            NavigationLink(destination: dest) {
+                                Label(label, systemImage: serviceIcon(for: service.id))
+                            }
                         } else {
-                            Button(service.title) { portal = service }
+                            Button { portal = service } label: {
+                                Label(label, systemImage: serviceIcon(for: service.id))
+                            }
+                        }
+                    }
+                }
+            } else {
+                ForEach(Array(Set(filtered.map { $0.group })).sorted(), id: \.self) { category in
+                    Section(header: Text(category)) {
+                        ForEach(filtered.filter { $0.group == category }) { service in
+                            if let dest = nativeView(for: service.id) {
+                                NavigationLink(destination: dest) {
+                                    Label(service.title, systemImage: serviceIcon(for: service.id))
+                                }
+                            } else {
+                                Button { portal = service } label: {
+                                    Label(service.title, systemImage: serviceIcon(for: service.id))
+                                }
+                            }
                         }
                     }
                 }
             }
-        }.navigationTitle(group ?? "Services")
+        }.navigationTitle(title ?? group ?? "Services")
     }
     private var account: some View {
         List {
