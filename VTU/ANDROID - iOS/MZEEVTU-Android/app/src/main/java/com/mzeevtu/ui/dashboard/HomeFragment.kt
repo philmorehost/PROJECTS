@@ -298,6 +298,9 @@ class HomeFragment : Fragment() {
             if (prefs.isWalletFeatureEnabled("crypto")) enabledTiles.add(Triple("Crypto", "₿", "crypto"))
             if (prefs.isWalletFeatureEnabled("cards") || prefs.isWalletFeatureEnabled("giftcards")) enabledTiles.add(Triple("Cards", "▱", "cards_group"))
             if ("finpay" in slugs) enabledTiles.add(Triple("FinPay", "⇄", "finpay"))
+            if ("airtime" in slugs || "intl_airtime" in slugs) enabledTiles.add(Triple("Airtime", "☎", "airtime_group"))
+            if ("data" in slugs) enabledTiles.add(Triple("Data", "⇅", "data"))
+            if (listOf("cable", "electric", "exam", "betting").any { it in slugs }) enabledTiles.add(Triple("Utility", "⚡", "utility_group"))
             if (hasVtu) enabledTiles.add(Triple("VTU", "▤", "vtu"))
             if ("international" in slugs) enabledTiles.add(Triple("Send Abroad", "⊕", "international"))
             if ("tuition" in slugs) enabledTiles.add(Triple("Tuition", "★", "tuition"))
@@ -318,6 +321,8 @@ class HomeFragment : Fragment() {
                 rowItems.forEach { (title, icon, slug) ->
                     val tile = action(title, icon) {
                         when (slug) {
+                            "airtime_group" -> servicesForSlugs("Airtime", listOf("airtime", "intl_airtime"))
+                            "utility_group" -> servicesForSlugs("Utility", listOf("cable", "electric", "exam", "betting"))
                             "vtu" -> services("VTU")
                             "cards_group" -> services("Cards")
                             else -> openService(slug)
@@ -353,6 +358,76 @@ class HomeFragment : Fragment() {
         val hasFx = "fx" in activeSlugs()
         val labels = if (hasFx) (wallets.map { it.first } + "Live currency conversion") else wallets.map { it.first }
         AlertDialog.Builder(requireContext()).setTitle("Choose an existing wallet").setItems(labels.toTypedArray()) { _,i -> if(hasFx && i==wallets.size) openService("fx") else { selected=wallets[i].first; renderBalance() } }.show()
+    }
+    private fun serviceIconAndTitle(slug: String, fallbackTitle: String): Pair<String, String> = when (slug) {
+        "airtime" -> "☎" to "Local Airtime"
+        "intl_airtime" -> "⊕" to "Global Airtime"
+        "data" -> "⇅" to "Data bundles"
+        "cable" -> "▤" to "Cable TV"
+        "electric" -> "⚡" to "Electricity"
+        "exam" -> "★" to "Exam PINs"
+        "betting" -> "◈" to "Betting"
+        else -> "•" to fallbackTitle
+    }
+    private fun servicesForSlugs(title: String, targetSlugs: List<String>) {
+        val slugs = activeSlugs()
+        val matched = if (directory.isNotEmpty()) {
+            targetSlugs.mapNotNull { slug -> directory.firstOrNull { it["id"] == slug } }
+        } else {
+            targetSlugs.filter { it in slugs }.map { slug ->
+                mapOf("id" to slug, "title" to serviceIconAndTitle(slug, slug).second)
+            }
+        }
+        if (matched.isEmpty()) {
+            Toast.makeText(requireContext(), "No available services. Pull to refresh.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val surfaceColor = com.mzeevtu.util.BrandTheme.color(requireContext(), "surface")
+        val onSurfaceColor = com.mzeevtu.util.BrandTheme.color(requireContext(), "on_surface")
+        val onPrimaryColor = com.mzeevtu.util.BrandTheme.onPrimary(requireContext())
+        val container = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setBackgroundColor(surfaceColor)
+        }
+        var dialog: AlertDialog? = null
+        matched.forEach { item ->
+            val slug = item["id"] ?: return@forEach
+            val (glyph, label) = serviceIconAndTitle(slug, item["title"] ?: slug)
+            val row = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(10), dp(8), dp(10))
+                isClickable = true
+                isFocusable = true
+                val badge = TextView(requireContext()).apply {
+                    text = glyph
+                    textSize = 20f
+                    gravity = Gravity.CENTER
+                    setTextColor(onPrimaryColor)
+                    background = rounded(orange, 14)
+                }
+                addView(badge, LinearLayout.LayoutParams(dp(42), dp(42)))
+                addView(TextView(requireContext()).apply {
+                    text = label
+                    textSize = 15f
+                    setTextColor(onSurfaceColor)
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding(dp(14), 0, 0, 0)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                setOnClickListener {
+                    dialog?.dismiss()
+                    openService(slug)
+                }
+            }
+            container.addView(row)
+        }
+        dialog = AlertDialog.Builder(requireContext())
+            .setTitle(title)
+            .setView(ScrollView(requireContext()).apply { addView(container) })
+            .setNegativeButton("Close", null)
+            .create()
+        dialog.show()
     }
     private fun services(group: String?) {
         val items = directory.filter {
@@ -405,7 +480,8 @@ class HomeFragment : Fragment() {
     }
 
     private fun openService(slug: String) {
-        if (directory.none { it["id"] == slug } ||
+        val available = if (directory.isNotEmpty()) directory.any { it["id"] == slug } else (directoryLoaded && slug in cachedSlugs)
+        if (!available ||
             (slug in setOf("cards", "giftcards", "crypto") && !prefs.isWalletFeatureEnabled(slug))
         ) {
             Toast.makeText(requireContext(), "This service is not available on your platform yet.", Toast.LENGTH_LONG).show()
