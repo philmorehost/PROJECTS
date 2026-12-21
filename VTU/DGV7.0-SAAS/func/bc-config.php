@@ -32,6 +32,20 @@ include_once(__DIR__ . "/bc-url.php");      // DGV6.90 v7.0 — Clean URL helper
 
 $bc_req_method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $bc_is_prefetch = (($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') === '1') && ($bc_req_method === 'GET' || $bc_req_method === 'HEAD');
+
+if (!function_exists('bc_config_normalized_uri_path')) {
+    function bc_config_normalized_uri_path(): string {
+        $uri_path = explode("?", trim((string)($_SERVER["REQUEST_URI"] ?? "")))[0];
+        $script_name = trim((string)($_SERVER["SCRIPT_NAME"] ?? ""));
+        if ($uri_path !== "" && substr($uri_path, -4) !== ".php" && $script_name !== "" && substr($script_name, -4) === ".php") {
+            $script_clean = substr($script_name, 0, -4);
+            if ($uri_path === $script_clean || strcasecmp($uri_path, $script_clean) === 0 || substr($uri_path, -strlen($script_clean)) === $script_clean) {
+                return $script_name;
+            }
+        }
+        return $uri_path;
+    }
+}
 if ($bc_req_method === 'POST' && session_status() === PHP_SESSION_ACTIVE) {
     unset($_SESSION['site_details_cache'], $_SESSION['vendor_details_cache'], $_SESSION['vendor_style_template_cache'], $_SESSION['kyc_data_cache'], $_SESSION['bc_min_funding_cache'], $_SESSION['total_funding_cache']);
 }
@@ -460,10 +474,11 @@ if ($connection_server) {
 
             // Global Session Enforcement for Blocks
             if (isIPBlocked($_SERVER['REMOTE_ADDR'], $vendor_id) || isAccountLocked($username, $vendor_id)) {
-                if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/LockoutResolution.php", "/web/ajax-unblock-request.php"))) {
+                $bc_blk_uri = bc_config_normalized_uri_path();
+                if (!in_array($bc_blk_uri, array("/web/LockoutResolution.php", "/web/ajax-unblock-request.php"))) {
                     session_destroy();
                     // Don't redirect if already on a public page
-                    if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/blog.php", "/single-post.php"))) {
+                    if (!in_array($bc_blk_uri, array("/blog.php", "/single-post.php"))) {
                         header("Location: /web/Login.php");
                         exit();
                     }
@@ -587,7 +602,7 @@ if ($connection_server) {
 					$master_force_kyc = isKYCEnforced($vendor_id);
 
 					// Optimization: KYC check combined (Branch DG6.7: Session cached with 30s TTL and configuration page bypass)
-					$current_uri = explode("?", trim($_SERVER["REQUEST_URI"] ?? ""))[0];
+					$current_uri = bc_config_normalized_uri_path();
 					$is_config_page = in_array($current_uri, ["/web/AccountSettings.php", "/web/KYCVerification.php", "/web/SecurityQuest.php"]);
 
 					if ($is_config_page || !isset($_SESSION['kyc_data_cache']) || !isset($_SESSION['kyc_data_vid']) || $_SESSION['kyc_data_vid'] != $vendor_id || !isset($_SESSION['kyc_data_time']) || (time() - $_SESSION['kyc_data_time'] > 60)) {
@@ -608,7 +623,7 @@ if ($connection_server) {
 						if($needs_nin) $fields[] = "NIN";
 						$_SESSION["product_purchase_status"] = "warning";
 						$_SESSION["product_purchase_response"] = "Dear " . ucwords($get_logged_user_details["firstname"]) . ", please provide your " . implode(" and ", $fields) . " securely to comply with regulations.";
-						if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/AccountSettings.php", "/web/Fund.php", "/web/SubmitPayment.php", "/web/PaymentOrders.php", "/web/KYCVerification.php", "/web/AISuite.php", "/web/SecurityQuest.php")) && !(explode("?", trim($_SERVER["REQUEST_URI"]))[0] === "/web/Hub.php" && ($_GET["g"] ?? "") === "settings-help")) {
+						if (!in_array($current_uri, array("/web/AccountSettings.php", "/web/Fund.php", "/web/SubmitPayment.php", "/web/PaymentOrders.php", "/web/KYCVerification.php", "/web/AISuite.php", "/web/SecurityQuest.php")) && !($current_uri === "/web/Hub.php" && ($_GET["g"] ?? "") === "settings-help")) {
 							header("Location: /web/AccountSettings.php");
 							exit();
 						}
@@ -622,7 +637,7 @@ if ($connection_server) {
 						((isset($kyc_data['proof_of_address']) && $kyc_data['proof_of_address'] == 1))
 					) && ((int)$get_logged_user_details["kyc_status"] != 2);
 
-					$current_p = explode("?", trim($_SERVER["REQUEST_URI"]))[0];
+					$current_p = $current_uri;
 					$sensitive_pages = array("/web/SendFund.php", "/web/VirtualBanks.php", "/web/ShareFund.php", "/web/CryptoHub.php");
 
 					// Always require KYC for sensitive pages regardless of global force_kyc for security
@@ -660,7 +675,7 @@ if ($connection_server) {
 					// review (1) remain locked while they wait for an admin decision.
 					$sec33_required_checks = function_exists('bc_kyc_enabled_checks') ? bc_kyc_enabled_checks($connection_server, $vendor_id) : [];
 					if ($master_force_kyc && !empty($sec33_required_checks) && !bc_kyc_approval_current($get_logged_user_details)) {
-						$sec33_uri = explode("?", trim($_SERVER["REQUEST_URI"] ?? ""))[0];
+						$sec33_uri = $current_uri;
 						$sec33_allowed = array("/web/KYCVerification.php", "/web/AccountSettings.php", "/web/SecurityQuest.php", "/logout.php");
 						if (!in_array($sec33_uri, $sec33_allowed, true)) {
 							$_SESSION["product_purchase_status"] = "restricted";
@@ -705,7 +720,7 @@ if ($connection_server) {
 
 								if ($config_user_total_funding < $min_funding && empty($sec29_confined)) {
 									$_SESSION["product_purchase_response"] = "Dear " . ucwords($get_logged_user_details["firstname"]) . ", kindly fund your wallet with minimum of N" . number_format($min_funding - $config_user_total_funding) . " to unlock features.";
-									if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/Fund.php", "/web/SubmitPayment.php", "/web/PaymentOrders.php", "/web/Dashboard.php", "/web/AISuite.php", "/web/SecurityQuest.php")) && !(explode("?", trim($_SERVER["REQUEST_URI"]))[0] === "/web/Hub.php" && ($_GET["g"] ?? "") === "settings-help")) {
+									if (!in_array($current_uri, array("/web/Fund.php", "/web/SubmitPayment.php", "/web/PaymentOrders.php", "/web/Dashboard.php", "/web/AISuite.php", "/web/SecurityQuest.php")) && !($current_uri === "/web/Hub.php" && ($_GET["g"] ?? "") === "settings-help")) {
 										header("Location: /web/Fund.php");
 										exit();
 									}
@@ -721,7 +736,7 @@ if ($connection_server) {
 						&& (string)$_SESSION['bc_security_quest_verified_user'] === (string)$get_logged_user_details["username"]
 						&& function_exists('bc_verify_security_answer') && $bc_sq_ans_db !== '' && bc_verify_security_answer($bc_sq_ans_db);
 					if (bc_security_question_policy((int)$get_logged_user_details["vendor_id"])["web"] && empty($sec29_confined) && (!isset($_COOKIE["security_answer"]) || strtolower(trim((string)$_COOKIE["security_answer"])) !== $bc_sq_ans_db || $bc_sq_ans_db === '') && !$bc_sq_sess_ok) {
-						if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/SecurityQuest.php", "/web/Login.php", "/web/Register.php", "/web/PasswordRecovery.php", "/web/PayRequest.php", "/web/ajax-unblock-request.php", "/web/LockoutResolution.php", "/web/KYCVerification.php", "/web/AISuite.php")) && !(explode("?", trim($_SERVER["REQUEST_URI"]))[0] === "/web/Hub.php" && ($_GET["g"] ?? "") === "settings-help")) {
+						if (!in_array($current_uri, array("/web/SecurityQuest.php", "/web/Login.php", "/web/Register.php", "/web/PasswordRecovery.php", "/web/PayRequest.php", "/web/ajax-unblock-request.php", "/web/LockoutResolution.php", "/web/KYCVerification.php", "/web/AISuite.php")) && !($current_uri === "/web/Hub.php" && ($_GET["g"] ?? "") === "settings-help")) {
 							header("Location: /web/SecurityQuest.php");
 							exit();
 						}
@@ -743,7 +758,7 @@ if ($connection_server) {
 			}
 		} else {
 			// Not logged in
-		$current_uri = explode("?", trim($_SERVER["REQUEST_URI"]))[0];
+		$current_uri = bc_config_normalized_uri_path();
 		$public_pages = array("/web/Login.php", "/web/Register.php", "/web/PasswordRecovery.php", "/web/PayRequest.php", "/web/ajax-unblock-request.php", "/web/Inactive.php", "/web/LockoutResolution.php", "/blog.php", "/single-post.php", "/web/biometric-ajax.php", "/manifest.php", "/web/ViewCryptoInvoice.php", "/web/Pricing.php");
 
 		$is_public_page = false;

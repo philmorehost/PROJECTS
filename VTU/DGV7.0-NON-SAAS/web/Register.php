@@ -97,6 +97,9 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
                                     // Email End
 
                                     // Log the user in immediately
+                                    if (session_status() === PHP_SESSION_ACTIVE) {
+                                        session_regenerate_id(true);
+                                    }
                                     $_SESSION["user_session"] = $user;
                                     bc_browser_binding_new_user($vendor_id,stripslashes($user));
                                     if (function_exists('bc_auth_epoch_stamp')) bc_auth_epoch_stamp(); // §33 session epoch
@@ -361,7 +364,7 @@ bc_plate_auth_top(array(
 
     <!-- 6 individual digit boxes -->
     <div id="otp-boxes" class="d-flex justify-content-center gap-2 mb-3">
-      <input class="otp-digit" type="text" inputmode="numeric" pattern="[0-9]" maxlength="1"
+      <input class="otp-digit" type="text" inputmode="numeric" pattern="[0-9]*"
              autocomplete="one-time-code"
              style="width:46px;height:56px;font-size:1.5rem;font-weight:700;text-align:center;
                     border:2px solid #dee2e6;border-radius:10px;outline:none;transition:border-color .15s;">
@@ -394,6 +397,10 @@ bc_plate_auth_top(array(
       <span class="small text-muted">Verifying…</span>
     </div>
 
+    <button id="otp-verify-btn" type="button" class="btn btn-primary btn-sm px-4 mb-2">
+      Verify &amp; Create Account
+    </button>
+    <br>
     <button id="otp-resend-btn" type="button" class="btn btn-link btn-sm text-decoration-none p-0 mb-2"
             onclick="sendOTP(true)">
       Didn't receive it? <strong>Resend OTP</strong>
@@ -410,6 +417,14 @@ bc_plate_auth_top(array(
 <script src="../jsfile/bc-custom-all.js" defer></script>
 <script>
 (function () {
+    const regForm = document.querySelector('form[method="post"]');
+    if (regForm) {
+        regForm.addEventListener('submit', function (e) {
+            if (!window.__bcRegOtpBound) {
+                e.preventDefault();
+            }
+        });
+    }
     const countrySelect = document.getElementById('country');
     const phoneInput = document.getElementById('phone');
     const dialHint = document.getElementById('phone-dial-hint');

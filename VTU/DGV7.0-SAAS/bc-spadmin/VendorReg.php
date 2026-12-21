@@ -41,11 +41,14 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             if($vreg_email==='')throw new RuntimeException('Use a valid, mail-capable email address. Temporary or blocked domains are not accepted.');
             if(isset($_POST['send-vendor-code'])){
                 bc_vreg_send($vreg_email,$vreg_policy);
+                $_SESSION['vreg_pending_email'] = $vreg_email;
                 $_SESSION['product_purchase_response']='A verification code has been sent. Use it with the same email address in the registration form within 10 minutes.';
                 header('Location: VendorReg.php');exit;
             }
             if(isset($_POST['verify-vendor-code'])){
                 if(!bc_vreg_consume($vreg_email,$_POST['vendor_email_code']??null,$vreg_policy))throw new RuntimeException('Email code is invalid, expired or locked.');
+                unset($_SESSION['vreg_pending_email']);
+                $_SESSION['product_purchase_response']='Email verified! Complete your vendor registration below within 10 minutes.';
                 header('Location: VendorReg.php');exit;
             }
             $mailbox=bc_vreg_verified_mailbox($vreg_policy);
@@ -617,8 +620,13 @@ bc_adm_head("Vendor Onboarding | Platform Registration", array("area" => "spadmi
     <div class="container py-4 py-lg-5">
 
         <div class="alert alert-info">Mailbox verification is mandatory. <?php echo $vreg_policy['kyc']?'Platform KYC review is required before approval. ':'';echo $vreg_policy['kyb']?'Business KYB review is required before approval.':''; ?>Payment alone does not approve your registration.</div>
-        <form method="post" class="card p-3 mb-3"><?php echo bc_csrf_field(); ?><label class="form-label" for="verify-vendor-email">Verify your email first</label><input id="verify-vendor-email" type="email" name="email" class="form-control" maxlength="225" required autocomplete="email"><button class="btn btn-outline-primary mt-2" name="send-vendor-code" value="1">Send verification code</button></form>
-        <form method="post" class="card p-3 mb-3"><?php echo bc_csrf_field(); ?><label>Email used for the code<input class="form-control" name="email" type="email" required></label><label>Email code<input class="form-control" name="vendor_email_code" pattern="[0-9]{6}" required inputmode="numeric" autocomplete="one-time-code"></label><button class="btn btn-primary" name="verify-vendor-code" value="1">Verify email and unlock registration</button></form>
+        <?php if(!$vreg_mailbox): ?>
+        <?php $vreg_prefill_email = htmlspecialchars((string)($_SESSION['vreg_pending_email'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>
+        <form method="post" class="card p-3 mb-3"><?php echo bc_csrf_field(); ?><label class="form-label" for="verify-vendor-email">Verify your email first</label><input id="verify-vendor-email" type="email" name="email" class="form-control" maxlength="225" value="<?php echo $vreg_prefill_email; ?>" required autocomplete="email"><button class="btn btn-outline-primary mt-2" name="send-vendor-code" value="1">Send verification code</button></form>
+        <form method="post" class="card p-3 mb-3"><?php echo bc_csrf_field(); ?><label>Email used for the code<input class="form-control" name="email" type="email" value="<?php echo $vreg_prefill_email; ?>" required></label><label>Email code<input class="form-control" name="vendor_email_code" pattern="[0-9]{6}" required inputmode="numeric" autocomplete="one-time-code"></label><button class="btn btn-primary" name="verify-vendor-code" value="1">Verify email and unlock registration</button></form>
+        <?php else: ?>
+        <div class="alert alert-success">Email verified: <strong><?php echo htmlspecialchars($vreg_mailbox['email'], ENT_QUOTES, 'UTF-8'); ?></strong>. Complete your vendor registration below within 10 minutes.</div>
+        <?php endif; ?>
         <?php if($vreg_mailbox): ?>
         <form method="post" action="" id="reg-form">
             <?php echo bc_csrf_field(); ?>
