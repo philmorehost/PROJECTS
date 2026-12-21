@@ -29,11 +29,15 @@ function bc_vtu_provider_url($base,$path) {
     $p=bc_vtu_base_parts($base);
     return $p ? 'https://'.$p['host'].'/'.ltrim($path,'/') : '';
 }
-function bc_vtu_curl_exec($handle,$local=false) {
+function bc_vtu_curl_exec($handle,$local=false,$timeout_override=null) {
     // Override old duplicate 60-second settings at the last possible point.
     // A slow/uncertain response must still follow existing pending/requery rules.
+    $timeout=$local?45:30;
+    if ($timeout_override!==null) {
+        $timeout=max(5,min(60,(int)$timeout_override));
+    }
     curl_setopt($handle,CURLOPT_CONNECTTIMEOUT,8);
-    curl_setopt($handle,CURLOPT_TIMEOUT,$local?45:30);
+    curl_setopt($handle,CURLOPT_TIMEOUT,$timeout);
     curl_setopt($handle,CURLOPT_SSL_VERIFYHOST,2);
     curl_setopt($handle,CURLOPT_SSL_VERIFYPEER,true);
     curl_setopt($handle,CURLOPT_FOLLOWLOCATION,false);

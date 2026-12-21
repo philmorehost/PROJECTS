@@ -185,7 +185,8 @@ if (!function_exists('bc_hdk_http_request')) {
                 curl_setopt($ch, CURLOPT_HTTPGET, true);
             }
 
-            $raw = bc_vtu_curl_exec($ch);
+            $effective_timeout = max(5, min(60, (int)$timeout));
+            $raw = bc_vtu_curl_exec($ch, false, $effective_timeout !== 30 ? $effective_timeout : null);
             $http_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $errno = curl_errno($ch);
             $error = curl_error($ch);
@@ -465,9 +466,9 @@ if (!function_exists('bc_hdk_list_transactions')) {
     /**
      * Fetch data transaction history via GET /api/data/.
      */
-    function bc_hdk_list_transactions($base_url, $api_key)
+    function bc_hdk_list_transactions($base_url, $api_key, $timeout = 45)
     {
-        $res = bc_hdk_http_request($base_url, '/api/data/', $api_key, 'GET', null, 30);
+        $res = bc_hdk_http_request($base_url, '/api/data/', $api_key, 'GET', null, (int)$timeout);
         if ($res['errno'] !== 0) {
             return array('success' => false, 'error' => 'Transport error: ' . ($res['error'] ?: 'unable to reach provider'), 'http_code' => $res['http_code'], 'errno' => (int)$res['errno'], 'items' => array());
         }

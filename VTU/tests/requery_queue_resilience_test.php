@@ -14,8 +14,8 @@ foreach (array('CURLOPT_CONNECTTIMEOUT','CURLOPT_TIMEOUT','CURLOPT_SSL_VERIFYHOS
 if (!defined('CURLINFO_HTTP_CODE')) define('CURLINFO_HTTP_CODE', 901);
 if (!defined('CURLINFO_REDIRECT_URL')) define('CURLINFO_REDIRECT_URL', 902);
 
-function curl_init($url) { $GLOBALS['last_url'] = $url; return (object)array(); }
-function curl_setopt($h, $k, $v) { return true; }
+function curl_init($url) { $GLOBALS['last_url'] = $url; return (object)array('options' => array()); }
+function curl_setopt($h, $k, $v) { if (is_object($h)) $h->options[$k] = $v; $GLOBALS['last_curl_options'][$k] = $v; return true; }
 function curl_exec($h) { $GLOBALS['mock_calls'] = ($GLOBALS['mock_calls'] ?? 0) + 1; return $GLOBALS['mock_body']; }
 function curl_errno($h) { return $GLOBALS['mock_errno']; }
 function curl_error($h) { return $GLOBALS['mock_error']; }
@@ -113,7 +113,14 @@ foreach (array('SAAS', 'NON-SAAS') as $ed) {
     include $root . '/DGV7.0-' . $ed . '/func/api-gateway/requery/dd-data-vtpass-com.php';
     rq_assert($api_response === 'pending' && $api_response_status === 2, "$ed dd-data-vtpass-com timeout stays pending");
 
-    require_once $root . '/DGV7.0-' . $ed . '/func/bc-retired-vtu-providers.php';
+    if ($ed === 'SAAS') {
+        require_once $root . '/DGV7.0-' . $ed . '/func/bc-retired-vtu-providers.php';
+    } else {
+        rq_assert(
+            file_get_contents($root . '/DGV7.0-SAAS/func/bc-retired-vtu-providers.php') === file_get_contents($root . '/DGV7.0-NON-SAAS/func/bc-retired-vtu-providers.php'),
+            'NON-SAAS bc-retired-vtu-providers.php matches SAAS'
+        );
+    }
     foreach (array('legitdataway.com', 'bilalsadasub.com', 'paygold.ng', 'grecians.ng', 'subvtu.com', 'smartrechargeapi.com') as $retired_host) {
         rq_assert(bc_retired_vtu_provider($retired_host) === true, "$ed retires $retired_host");
     }
@@ -156,5 +163,21 @@ rq_assert($GLOBALS['mock_calls'] === 1 && $q401['verdict'] === null && $q401['ht
 $GLOBALS['mock_calls'] = 0; $GLOBALS['mock_errno'] = 28; $GLOBALS['mock_error'] = 'Operation timed out'; $GLOBALS['mock_http'] = 0; $GLOBALS['mock_body'] = '';
 $q28 = bc_hdk_query_transaction('https://hdkdata.com', 'good-key', '12345');
 rq_assert($GLOBALS['mock_calls'] === 1 && $q28['verdict'] === null && $q28['errno'] === 28, 'timeout on single requery does not fall back to second 30s list request');
+
+// 8. Heavy HDK list feed uses 45s timeout while normal POST purchases stay at 30s, and non-pending Pass 3 polls every 900s.
+$GLOBALS['mock_errno'] = 0; $GLOBALS['mock_error'] = ''; $GLOBALS['mock_http'] = 200; $GLOBALS['mock_body'] = '{"results":[]}';
+$GLOBALS['last_curl_options'] = array();
+bc_hdk_list_transactions('https://hdkdata.com', 'good-key');
+rq_assert(($GLOBALS['last_curl_options'][CURLOPT_TIMEOUT] ?? 0) === 45, 'bc_hdk_list_transactions uses 45s timeout');
+$GLOBALS['last_curl_options'] = array();
+bc_hdk_http_request('https://hdkdata.com', '/api/data/', 'good-key', 'POST', '{}', 30);
+rq_assert(($GLOBALS['last_curl_options'][CURLOPT_TIMEOUT] ?? 0) === 30, 'live HDK purchase keeps 30s timeout');
+
+$saas_rq = file_get_contents($root . '/DGV7.0-SAAS/cron/process_requery_queue.php');
+$nons_rq = file_get_contents($root . '/DGV7.0-NON-SAAS/cron/process_requery_queue.php');
+foreach (array('SAAS' => $saas_rq, 'NON-SAAS' => $nons_rq) as $ed_label => $rq_src) {
+    rq_assert(strpos($rq_src, '$min_interval = $has_pending ? 60 : 900;') !== false, "$ed_label Pass 3 backs off healthy non-pending HDK feed polling to 900s");
+    rq_assert(strpos($rq_src, "bc_hdk_list_transactions(\$acct['base_url'], \$acct['api_key'], 45)") !== false, "$ed_label Pass 3 calls bc_hdk_list_transactions with 45s timeout");
+}
 
 echo "$n requery resilience checks passed.\n";
