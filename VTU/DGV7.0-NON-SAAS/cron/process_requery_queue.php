@@ -580,7 +580,7 @@ function bc_hdk_sync_vendor_transactions($connection_server, $vendor_id, &$queue
         }
 
         $acct_api_sql = implode(',', array_map('intval', $acct['api_ids']));
-        $recent_q = mysqli_query($connection_server, "SELECT MAX(CASE WHEN status='2' THEN 1 ELSE 0 END) AS has_pending, COUNT(*) AS total_recent FROM sas_transactions WHERE vendor_id='$vendor_id' AND api_id IN ($acct_api_sql) AND status IN ('1','2') AND date >= DATE_SUB(NOW(), INTERVAL 48 HOUR)");
+        $recent_q = mysqli_query($connection_server, "SELECT MAX(CASE WHEN status='2' THEN 1 ELSE 0 END) AS has_pending, COUNT(*) AS total_recent FROM sas_transactions WHERE vendor_id='$vendor_id' AND api_id IN ($acct_api_sql) AND ((status='2' AND date >= DATE_SUB(NOW(), INTERVAL 48 HOUR)) OR (status='1' AND date >= DATE_SUB(NOW(), INTERVAL 24 HOUR)))");
         $recent_row = $recent_q ? mysqli_fetch_assoc($recent_q) : null;
         $total_recent = (int)($recent_row['total_recent'] ?? 0);
         if ($total_recent === 0) {
@@ -588,7 +588,7 @@ function bc_hdk_sync_vendor_transactions($connection_server, $vendor_id, &$queue
         }
 
         $has_pending = ((int)($recent_row['has_pending'] ?? 0) === 1);
-        $min_interval = $has_pending ? 60 : 180;
+        $min_interval = $has_pending ? 60 : 900;
         $next_sync = (int)($queue_state['hdk_sync_next'][$acct_key] ?? 0);
         if ($now_ts < $next_sync) {
             continue;
@@ -601,7 +601,7 @@ function bc_hdk_sync_vendor_transactions($connection_server, $vendor_id, &$queue
             $vendor_resolved = true;
         }
 
-        $feed = bc_hdk_list_transactions($acct['base_url'], $acct['api_key']);
+        $feed = bc_hdk_list_transactions($acct['base_url'], $acct['api_key'], 45);
         if (empty($feed['success'])) {
             $http_code = (int)($feed['http_code'] ?? 0);
             $errno = (int)($feed['errno'] ?? 0);
