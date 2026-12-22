@@ -52,7 +52,7 @@ if ($query_result && mysqli_num_rows($query_result) >= 1) {
             $amount = number_format(is_numeric($raw_amt) ? (float)$raw_amt : 0.0, 2);
             $amount_display = '<div class="fw-bold">₦'.$amount.'</div>';
             $status_text = tranStatus($row['status']);
-            $status_class = ($row['status'] == 1 ? 'text-success' : ($row['status'] == 2 ? 'text-warning' : 'text-danger'));
+            $status_class = ($row['status'] == 1 ? 'text-success' : (($row['status'] == 2 || $row['status'] == 6) ? 'text-warning' : 'text-danger'));
             $onclick = 'showTransactionDetails(' . json_encode((string)$ref, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ', ' . ($is_admin ? 'true' : 'false') . ($tx_receipt_source !== '' ? ', ' . json_encode($tx_receipt_source, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) : '') . ')';
         }
 
@@ -177,6 +177,18 @@ if ($query_result && mysqli_num_rows($query_result) >= 1) {
                         echo '<span class="text-muted small">Pending</span>';
                     }
                 }
+                echo '</div>';
+            } elseif ((int)$row['status'] === 6 && $is_admin && isset($inline_approve_page) && $inline_approve_page === 'Transactions.php' && !$is_wallet_funding_row) {
+                echo '<div class="d-flex gap-1 justify-content-center align-items-center flex-wrap">';
+                if (($row['type_alternative'] ?? '') === 'Bank Transfer') {
+                    echo '<a href="Withdrawals.php" class="btn btn-outline-primary btn-sm py-1 px-2" style="font-size:11px;" title="Release back to pending or manage in Withdrawals">Withdrawals</a>';
+                } elseif ((int)($row['api_id'] ?? 0) > 0) {
+                    echo '<a href="' . $inline_approve_page . '?review_requery=' . urlencode($ref) . '" class="btn btn-warning btn-sm py-1 px-2 text-dark" style="font-size:11px;" title="Check status with Provider">Requery</a>';
+                }
+                echo $bc_mk_tx_form(array(
+                    array('recover_success', 'Confirm Delivered', 'btn btn-success btn-sm py-1 px-2', 'Confirm from your provider dashboard that this transaction actually succeeded and mark it successful?'),
+                    array('cancel_provider_pending', 'Cancel & Refund', 'btn btn-outline-danger btn-sm py-1 px-2', 'Confirm from your provider dashboard that this transfer/transaction was NOT delivered? The customer will be refunded immediately.'),
+                ));
                 echo '</div>';
             } elseif ($row['status'] == 3 && $is_admin && isset($inline_approve_page) && $inline_approve_page === 'Transactions.php' && !$is_wallet_funding_row) {
                 echo '<div class="d-flex gap-1 justify-content-center align-items-center flex-wrap">';

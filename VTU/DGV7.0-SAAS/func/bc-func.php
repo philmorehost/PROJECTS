@@ -734,7 +734,7 @@ function accountStatus($statusNumber)
 function tranStatus($statusNumber)
 {
 	if (is_numeric($statusNumber)) {
-		$trans_status_details = array(1 => "Success", 2 => "Pending", 3 => "Failed", 4 => "Cancelled");
+		$trans_status_details = array(1 => "Success", 2 => "Pending", 3 => "Failed", 4 => "Cancelled", 6 => "Processing");
 		if (isset($trans_status_details[$statusNumber])) {
 			return $trans_status_details[$statusNumber];
 		} else {

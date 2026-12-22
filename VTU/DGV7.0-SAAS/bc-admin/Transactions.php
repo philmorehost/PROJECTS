@@ -118,7 +118,7 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
             }
             $tx_query = mysqli_query($connection_server,
                 "SELECT * FROM sas_transactions
-                 WHERE vendor_id='$vendor_id' AND reference='$ref_sql' AND status='2'
+                 WHERE vendor_id='$vendor_id' AND reference='$ref_sql' AND status IN ('2','6')
                    AND product_unique_id NOT IN ('wallet_funding', 'manual_funding')
                    AND COALESCE(type_alternative, '') NOT LIKE '%Wallet Funding%'
                    AND COALESCE(type_alternative, '') NOT LIKE '%Wallet Credit%'
@@ -130,6 +130,7 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
                 $_SESSION["product_purchase_response"] = "Pending transaction not found or already processed.";
             } else {
                 $tx_id = (int)$tx_row["id"];
+                $orig_status = ((string)$tx_row["status"] === "6") ? "6" : "2";
                 $old_description = (string)$tx_row["description"];
                 $cancel_description = mysqli_real_escape_string(
                     $connection_server,
@@ -144,7 +145,7 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
                 if (function_exists('resolveVendorID')) resolveVendorID(true);
                 $claimed = mysqli_query($connection_server,
                     "UPDATE sas_transactions SET status='3', description='$cancel_description'
-                     WHERE id='$tx_id' AND vendor_id='$vendor_id' AND status='2' LIMIT 1"
+                     WHERE id='$tx_id' AND vendor_id='$vendor_id' AND status IN ('2','6') LIMIT 1"
                 );
 
                 if (!$claimed || mysqli_affected_rows($connection_server) !== 1) {
@@ -169,7 +170,7 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
                     } else {
                         $old_description_sql = mysqli_real_escape_string($connection_server, $old_description);
                         mysqli_query($connection_server,
-                            "UPDATE sas_transactions SET status='2', description='$old_description_sql'
+                            "UPDATE sas_transactions SET status='$orig_status', description='$old_description_sql'
                              WHERE id='$tx_id' AND vendor_id='$vendor_id' AND status='3' LIMIT 1"
                         );
                         error_log("Admin-reviewed cancel refund failed for vendor=$vendor_id transaction=" . $tx_ref_orig);
@@ -297,7 +298,7 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
             }
             $tx_query = mysqli_query($connection_server,
                 "SELECT * FROM sas_transactions
-                 WHERE vendor_id='$vendor_id' AND reference='$ref_sql' AND status IN ('2','3')
+                 WHERE vendor_id='$vendor_id' AND reference='$ref_sql' AND status IN ('2','3','6')
                    AND product_unique_id NOT IN ('wallet_funding', 'manual_funding')
                    AND COALESCE(type_alternative, '') NOT LIKE '%Wallet Funding%'
                    AND COALESCE(type_alternative, '') NOT LIKE '%Wallet Credit%'
@@ -307,8 +308,8 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
             $tx_row = $tx_query ? mysqli_fetch_assoc($tx_query) : null;
             if (!$tx_row) {
                 $_SESSION["product_purchase_response"] = "Pending/failed transaction not found or already completed.";
-            } elseif ((string)$tx_row["status"] === "2") {
-                $updated = mysqli_query($connection_server, "UPDATE sas_transactions SET status='1', description='Transaction Successful | manually confirmed delivered by admin' WHERE vendor_id='$vendor_id' AND reference='$ref_sql' AND status='2' LIMIT 1");
+            } elseif ((string)$tx_row["status"] === "2" || (string)$tx_row["status"] === "6") {
+                $updated = mysqli_query($connection_server, "UPDATE sas_transactions SET status='1', description='Transaction Successful | manually confirmed delivered by admin' WHERE vendor_id='$vendor_id' AND reference='$ref_sql' AND status IN ('2','6') LIMIT 1");
                 if ($updated && mysqli_affected_rows($connection_server) === 1) {
                     @mysqli_query($connection_server, "DELETE FROM sas_dashboard_cache WHERE vendor_id='$vendor_id' AND cache_key='admin_stats'");
                     $_SESSION["product_purchase_response"] = "Transaction marked successful. The user was already billed when the purchase was created.";
@@ -545,7 +546,7 @@ bc_adm_head("Users Transaction | " . ($get_all_super_admin_site_details["site_ti
                 }
 
                 $get_user_transaction_details = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='".$get_logged_admin_details["id"]."' $search_statement ORDER BY date DESC LIMIT $limit OFFSET $offset");
-                $transaction_summary = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT COUNT(*) AS total_count, SUM(status='1') AS successful_count, SUM(status='2') AS pending_count, SUM(status='3') AS failed_count FROM sas_transactions WHERE vendor_id='".(int)$get_logged_admin_details["id"]."'")) ?: array();
+                $transaction_summary = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT COUNT(*) AS total_count, SUM(status='1') AS successful_count, SUM(status IN ('2','6')) AS pending_count, SUM(status='3') AS failed_count FROM sas_transactions WHERE vendor_id='".(int)$get_logged_admin_details["id"]."'")) ?: array();
             ?>
 
             <div class="row g-3 mb-4 tx-summary-row">

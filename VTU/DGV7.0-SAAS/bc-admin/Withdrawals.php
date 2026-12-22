@@ -72,6 +72,7 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
 
         // §29 guards: state machine + step-up + separation of duties.
         $withdrawal_claimed = false;
+        $release_claim_on_deterministic_failure = false;
         $guard_error = '';
         if ($action === 'approve' || $action === 'reject') {
             if ((int)$tx['status'] !== 2) {
@@ -103,6 +104,14 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
             if ((int)$tx['status'] !== 2) $guard_error = 'Only a pending withdrawal can be cancelled.';
         } elseif ($action === 'pending') {
             if ((int)$tx['status'] !== 4) $guard_error = 'Only a cancelled withdrawal can be moved back to pending.';
+        } elseif ($action === 'release_processing') {
+            if ((int)$tx['status'] !== 6) {
+                $guard_error = 'Only a processing withdrawal can be released back to pending.';
+            } elseif (($tx['type_alternative'] ?? '') !== 'Bank Transfer') {
+                $guard_error = 'Only bank transfer withdrawal requests can be managed here.';
+            } elseif (function_exists('bc_stepup_admin_verify')) {
+                $guard_error = bc_stepup_admin_verify($get_logged_admin_details, $_POST, 'withdrawal_approve');
+            }
         } elseif ($action === 'delete') {
             if (($tx['type_alternative'] ?? '') !== 'Bank Transfer') {
                 $guard_error = 'Only bank transfer withdrawal requests can be deleted here.';
@@ -165,14 +174,17 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
             $payout_activated = ($rv['payout_activated'] == 1);
 
             if (!$payout_activated) {
+                $release_claim_on_deterministic_failure = true;
                 $_SESSION["product_purchase_response"] = "Error: Withdrawal service not activated for your account.";
             } else if (empty($payout_provider)) {
+                $release_claim_on_deterministic_failure = true;
                 $_SESSION["product_purchase_response"] = "Error: Payout provider not configured";
             } else {
                 $q_hist = mysqli_query($connection_server, "SELECT * FROM sas_bank_transfer_history WHERE reference='$ref' LIMIT 1");
                 $hist = mysqli_fetch_assoc($q_hist);
 
                 if (!$hist) {
+                    $release_claim_on_deterministic_failure = true;
                     $_SESSION["product_purchase_response"] = "Error: Transfer details missing in history table";
                 } else {
                     $bank_code = $hist['bank_code'];
@@ -186,6 +198,7 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
                     // platform's or another vendor's keys.
                     if (!$gate_cfg) {
                         $can_proceed = false;
+                        $release_claim_on_deterministic_failure = true;
                         $_SESSION["product_purchase_response"] = "Error: Withdrawal provider not activated for this vendor. Withdrawal cannot be processed.";
                     } else {
                         $using_platform_keys = ($gate_cfg['vendor_id'] ?? -1) == 0;
@@ -194,6 +207,7 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
                             $check_v = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT balance FROM sas_vendors WHERE id='$vid' LIMIT 1"));
                             if (($check_v['balance'] ?? 0) < $amount) {
                                 $can_proceed = false;
+                                $release_claim_on_deterministic_failure = true;
                                 $_SESSION["product_purchase_response"] = "Error: Insufficient platform balance to process this withdrawal.";
                             }
                         }
@@ -217,15 +231,20 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
                                 if (($rec_inner['status'] ?? false) === true && !empty($rec_inner['data']['recipient_code'])) {
                                     $ps_res = paystackInitiateTransfer($amount * 100, $rec_inner['data']['recipient_code'], $narration, $vid);
                                     $ps_inner = json_decode($ps_res['json_result'] ?? '{}', true);
+                                    $ps_http = (int)($ps_res['http_code'] ?? 0);
                                     if (($ps_inner['status'] ?? false) === true) {
                                         $res = ['status' => 'success', 'data' => ['reference' => $ps_inner['data']['reference'] ?? ($ps_inner['data']['transfer_code'] ?? 'N/A')]];
                                     } else {
-                                        $res['message'] = $ps_inner['message'] ?? ($ps_res['message'] ?? 'Transfer initiation failed');
+                                        $ps_err = $ps_inner['message'] ?? ($ps_res['message'] ?? 'Transfer initiation failed');
+                                        $is_ambiguous_ps = ($ps_http === 0 || $ps_http >= 500 || preg_match('/^HTTP (0|5\d\d)\b|cURL Error/i', (string)$ps_err));
+                                        $res = ['status' => 'failed', 'ambiguous' => $is_ambiguous_ps, 'http_code' => $ps_http, 'message' => $ps_err];
                                     }
                                 } else {
+                                    $res['confirmed_failure'] = true;
                                     $res['message'] = $rec_inner['message'] ?? ($rec['message'] ?? 'Recipient creation failed');
                                 }
                             } else {
+                                $res['confirmed_failure'] = true;
                                 $res['message'] = $raw_res['message'] ?? 'Account resolution failed';
                             }
                         }
@@ -251,8 +270,17 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
                             if (function_exists('bc_sec_audit')) bc_sec_audit($admin_vid, 'admin', (string)$get_logged_admin_details['email'], 'withdrawal_approve', $ref, 'Approved ₦' . number_format($amount, 2) . ' to ' . $username);
                             $_SESSION["product_purchase_response"] = "Withdrawal Approved and Processed Successfully";
                         } else {
+                            $res_http = (int)($res['http_code'] ?? 0);
+                            $res_msg_raw = (string)($res['message'] ?? '');
+                            $is_ambiguous = !empty($res['ambiguous']) || (empty($res['confirmed_failure']) && ($res_http === 0 || $res_http >= 500 || preg_match('/^HTTP (0|5\d\d)\b|cURL Error/i', $res_msg_raw)));
+                            $is_deterministic_rejection = !empty($res['confirmed_failure']) || ($res_http >= 400 && $res_http < 500) || (is_array($res) && array_key_exists('status', $res) && $res['status'] === false && !$is_ambiguous);
                             $err_msg = $res['message'] ?? ($res['json_result'] ? json_decode($res['json_result'], true)['message'] ?? 'API Provider Error' : 'API Provider Error');
-                            $_SESSION["product_purchase_response"] = "Error: " . $err_msg;
+                            if ($is_deterministic_rejection && !$is_ambiguous) {
+                                $release_claim_on_deterministic_failure = true;
+                                $_SESSION["product_purchase_response"] = "Error: " . $err_msg . " (Withdrawal remains Pending so you can fix provider settings and retry, or reject/refund.)";
+                            } else {
+                                $_SESSION["product_purchase_response"] = "Error: " . $err_msg . " (Held as Processing for provider reconciliation — verify on your provider dashboard before retrying or releasing.)";
+                            }
                         }
                     }
                 }
@@ -291,6 +319,14 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
             alterTransaction($ref, "status", 2);
             alterTransaction($ref, "description", str_replace("Cancelled:", "Pending Review:", $tx['description']));
             $_SESSION["product_purchase_response"] = "Withdrawal moved back to Pending";
+        } else if ($action == 'release_processing') {
+            mysqli_query($connection_server, "UPDATE sas_transactions SET status=2 WHERE reference='$ref' AND vendor_id='$admin_vid' AND status=6 LIMIT 1");
+            if (mysqli_affected_rows($connection_server) === 1) {
+                if (function_exists('bc_sec_audit')) bc_sec_audit($admin_vid, 'admin', (string)$get_logged_admin_details['email'], 'withdrawal_release_processing', $ref, 'Released processing withdrawal back to pending after provider check');
+                $_SESSION["product_purchase_response"] = "Withdrawal released back to Pending. You can now approve or reject it.";
+            } else {
+                $_SESSION["product_purchase_response"] = "Error: Withdrawal status changed while releasing.";
+            }
         } else if ($action == 'delete') {
             $tx_ref_raw = (string)$tx['reference'];
             $del_hist = mysqli_prepare($connection_server, "DELETE FROM sas_bank_transfer_history WHERE vendor_id=? AND reference=?");
@@ -316,12 +352,16 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
             }
         }
     }
-    // §29: an approval that did not reach a terminal state releases its claim
-    // (6 -> 2) so the request returns to the pending queue untouched.
+    // §29: an approval that failed deterministically before/at provider initiation
+    // (e.g. HTTP 403/4xx or missing gateway config) releases its claim (6 -> 2)
+    // so the request returns to the pending queue; ambiguous/timeout/5xx outcomes
+    // remain held at status 6 for provider reconciliation.
     if (!empty($withdrawal_claimed)) {
         $cur = function_exists('bc_q_row') ? bc_q_row("SELECT status FROM sas_transactions WHERE reference=? AND vendor_id=? LIMIT 1", array((string)($_POST['reference'] ?? ''), $admin_vid)) : null;
         if ($cur && (int)$cur['status'] === 6) {
-            // Processing/unknown remains held for provider reconciliation; never auto-release.
+            if (!empty($release_claim_on_deterministic_failure)) {
+                mysqli_query($connection_server, "UPDATE sas_transactions SET status=2 WHERE reference='$ref' AND vendor_id='$admin_vid' AND status=6 LIMIT 1");
+            }
         }
     }
     header("Location: Withdrawals.php");
@@ -369,11 +409,11 @@ bc_adm_head("Withdrawal Approvals | " . ($get_all_super_admin_site_details["site
                             </thead>
                             <tbody>
                                 <?php
-                                $get_pending = mysqli_query($connection_server, "SELECT t.*, h.bank_name, h.account_name, h.account_number as acc_no FROM sas_transactions t LEFT JOIN sas_bank_transfer_history h ON t.reference = h.reference WHERE t.vendor_id='".$get_logged_admin_details["id"]."' AND (t.status = 2 OR t.status = 4) AND t.type_alternative = 'Bank Transfer' ORDER BY t.date DESC");
+                                $get_pending = mysqli_query($connection_server, "SELECT t.*, h.bank_name, h.account_name, h.account_number as acc_no FROM sas_transactions t LEFT JOIN sas_bank_transfer_history h ON t.reference = h.reference WHERE t.vendor_id='".$get_logged_admin_details["id"]."' AND (t.status = 2 OR t.status = 4 OR t.status = 6) AND t.type_alternative = 'Bank Transfer' ORDER BY t.date DESC");
                                 if (mysqli_num_rows($get_pending) > 0) {
                                     while ($row = mysqli_fetch_assoc($get_pending)) {
                                         $status_label = tranStatus($row['status']);
-                                        $status_class = ($row['status'] == 2) ? 'bg-warning' : 'bg-secondary';
+                                        $status_class = ($row['status'] == 2) ? 'bg-warning' : (($row['status'] == 6) ? 'bg-info text-dark' : 'bg-secondary');
                                 ?>
                                 <tr>
                                     <td class="small"><?php echo date('M d, H:i', strtotime($row['date'])); ?></td>
@@ -404,6 +444,8 @@ bc_adm_head("Withdrawal Approvals | " . ($get_all_super_admin_site_details["site
                                             <button type="submit" name="withdrawal_action" class="btn btn-outline-primary btn-sm rounded-3">Set Pending</button>
                                         </form>
                                         <button class="btn btn-outline-secondary btn-sm rounded-3" onclick="confirmDeleteWithdrawal('<?php echo $safe_ref_js; ?>', '<?php echo $safe_amt_js; ?>', '<?php echo $safe_user_js; ?>')">Delete</button>
+                                        <?php } else if ($row['status'] == 6) { ?>
+                                        <button type="button" class="btn btn-outline-warning btn-sm rounded-3 text-dark" onclick="openReleaseProcessingModal('<?php echo $safe_ref_js; ?>', '<?php echo $safe_amt_js; ?>', '<?php echo $safe_user_js; ?>')">Release to Pending</button>
                                         <?php } ?>
                                     </td>
                                 </tr>
@@ -546,6 +588,42 @@ bc_adm_head("Withdrawal Approvals | " . ($get_all_super_admin_site_details["site
 
     
 
+    <!-- Release Processing Withdrawal Modal -->
+    <div class="modal fade" id="releaseProcessingModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content rounded-4 shadow border-0">
+                <form method="post" action="">
+                    <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+                    <div class="modal-header border-0">
+                        <h5 class="modal-title fw-bold">Release Processing Withdrawal</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="small text-muted mb-2">Release withdrawal <b id="releaseRefLabel"></b> for <b id="releaseUserLabel"></b> (<b id="releaseAmountLabel">₦0</b>) back to <b>Pending</b>?</p>
+                        <p class="small text-danger fw-bold mb-3">Only do this after confirming in your payout provider dashboard that this transfer was NOT sent.</p>
+                        <input type="hidden" name="reference" id="releaseRef">
+                        <input type="hidden" name="action_type" value="release_processing">
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <label class="form-label small fw-bold text-muted">SECURITY PIN</label>
+                                <input type="password" name="pin" class="form-control rounded-3 text-center" maxlength="4" inputmode="numeric" autocomplete="one-time-code" placeholder="••••" required>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-bold text-muted">AUTHENTICATOR / EMAIL CODE</label>
+                                <input type="text" name="otp_code" class="form-control rounded-3 text-center" maxlength="6" inputmode="numeric" placeholder="6-digit code">
+                                <input type="hidden" name="totp_code" value="">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-0">
+                        <button type="button" class="btn btn-light rounded-3" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" name="withdrawal_action" value="1" class="btn btn-warning rounded-3 px-4 fw-bold text-dark">Release to Pending</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <!-- Delete Withdrawal (No Refund) Modal -->
     <div class="modal fade" id="deleteWithdrawalModal" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered">
@@ -591,6 +669,14 @@ bc_adm_head("Withdrawal Approvals | " . ($get_all_super_admin_site_details["site
             document.getElementById('deleteUserLabel').textContent = username;
             document.getElementById('deleteAmountLabel').textContent = '₦' + amount;
             new bootstrap.Modal(document.getElementById('deleteWithdrawalModal')).show();
+        }
+
+        function openReleaseProcessingModal(ref, amount, username) {
+            document.getElementById('releaseRef').value = ref;
+            document.getElementById('releaseRefLabel').textContent = ref;
+            document.getElementById('releaseUserLabel').textContent = username;
+            document.getElementById('releaseAmountLabel').textContent = '₦' + amount;
+            new bootstrap.Modal(document.getElementById('releaseProcessingModal')).show();
         }
     </script>
 
