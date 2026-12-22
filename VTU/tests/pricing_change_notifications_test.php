@@ -34,6 +34,7 @@ $wiredFiles = [
     'bc-admin/ServiceControl.php',
     'bc-admin/Airtime.php',
     'bc-admin/GlobalAirtime.php',
+    'bc-admin/ajax-global-airtime.php',
     'bc-admin/SharedData.php',
     'bc-admin/SmeData.php',
     'bc-admin/CorporateData.php',
@@ -51,7 +52,45 @@ $wiredFiles = [
     'bc-admin/GiftCardSetup.php',
     'bc-admin/VirtualCard.php',
     'bc-admin/ESIM.php',
+    'bc-admin/CryptoHub.php',
     'bc-admin/ProductSetUp.php',
+];
+
+$updateKeyPages = [
+    'bc-admin/Airtime.php',
+    'bc-admin/Betting.php',
+    'bc-admin/BulkSMS.php',
+    'bc-admin/Cable.php',
+    'bc-admin/CorporateData.php',
+    'bc-admin/Datacard.php',
+    'bc-admin/DirectData.php',
+    'bc-admin/Electric.php',
+    'bc-admin/Exam.php',
+    'bc-admin/GiftCard.php',
+    'bc-admin/Rechargecard.php',
+    'bc-admin/SharedData.php',
+    'bc-admin/SmeData.php',
+];
+
+$clearAllPages = [
+    'bc-admin/Airtime.php',
+    'bc-admin/BulkSMS.php',
+    'bc-admin/Cable.php',
+    'bc-admin/CorporateData.php',
+    'bc-admin/Datacard.php',
+    'bc-admin/DirectData.php',
+    'bc-admin/Electric.php',
+    'bc-admin/Exam.php',
+    'bc-admin/Rechargecard.php',
+    'bc-admin/SharedData.php',
+    'bc-admin/SmeData.php',
+    'bc-admin/DataBundleCard.php',
+];
+
+$actionControlPages = [
+    'bc-admin/Electric.php',
+    'bc-admin/Exam.php',
+    'bc-admin/Betting.php',
 ];
 
 foreach (['SAAS' => $saas, 'NON-SAAS' => $nonsaas] as $ed => $dir) {
@@ -61,6 +100,21 @@ foreach (['SAAS' => $saas, 'NON-SAAS' => $nonsaas] as $ed => $dir) {
         p_assert("[$ed] $rel has no broken legacy bc_pricing_change_email() call", $src !== false && strpos($src, 'bc_pricing_change_email(') === false);
         p_assert("[$ed] $rel has no direct bc_enqueue_mail_campaign() call", $src !== false && strpos($src, 'bc_enqueue_mail_campaign(') === false);
     }
+    foreach ($updateKeyPages as $rel) {
+        $src = @file_get_contents("$dir/$rel");
+        p_assert("[$ed] $rel update-key notifies API status changes", $src !== false && strpos($src, 'bc_pricing_notify_api_status_change(') !== false);
+    }
+    foreach ($clearAllPages as $rel) {
+        $src = @file_get_contents("$dir/$rel");
+        p_assert("[$ed] $rel clear-all notifies deletion", $src !== false && strpos($src, 'bc_pricing_notify_deleted(') !== false);
+    }
+    foreach ($actionControlPages as $rel) {
+        $src = @file_get_contents("$dir/$rel");
+        p_assert("[$ed] $rel handles GET action enable/disable/delete", $src !== false && strpos($src, 'isset($_GET["action"])') !== false && strpos($src, 'bc_pricing_notify_status(') !== false && strpos($src, 'bc_pricing_notify_deleted(') !== false);
+        p_assert("[$ed] $rel table renders enable/disable status toggle", $src !== false && strpos($src, '$action_link') !== false && strpos($src, '?action=\'.$action_link') !== false);
+    }
+    $examSrc = @file_get_contents("$dir/bc-admin/Exam.php");
+    p_assert("[$ed] Exam.php action links include val_1", $examSrc !== false && strpos($examSrc, '&val_1=\'.urlencode($product_smart_details["val_1"])') !== false);
 }
 
 // 3. Test bc_pricing_change_email() & bc_pricing_notify_* against an in-memory stubbed mysqli/queue layer
@@ -247,6 +301,35 @@ bc_pricing_notify_deleted($db, 1, 'datacard', 'Print Data Card — MTN 1GB');
 p_assert('Status + delete notifications each enqueue campaign', count($GLOBALS['stub_campaigns']) === 2 && count($GLOBALS['stub_queue_items']) === 2);
 p_assert('Status subject mentions Unavailable', stripos($GLOBALS['stub_campaigns'][0], 'Unavailable') !== false);
 p_assert('Deleted subject mentions Removed', stripos($GLOBALS['stub_campaigns'][1], 'Removed') !== false);
+
+// Test status-only diff inside bc_pricing_diff_and_notify() (e.g. Edit Plan status toggle)
+$GLOBALS['stub_campaigns'] = [];
+$GLOBALS['stub_queue_items'] = [];
+$GLOBALS['stub_param_rows'] = [
+    'smart' => [['api_id' => 1, 'product_id' => 10, 'val_1' => '1gb', 'val_2' => '300', 'val_4' => 'MTN 1GB', 'status' => 1]],
+    'api'   => [['api_id' => 1, 'product_id' => 10, 'val_1' => '1gb', 'val_2' => '280', 'val_4' => 'MTN 1GB', 'status' => 1]],
+];
+$snapBeforeStatus = bc_pricing_snapshot_params($db, 1, [1], [10], 'plan_price');
+$GLOBALS['stub_param_rows']['smart'][0]['status'] = 0;
+$GLOBALS['stub_param_rows']['api'][0]['status'] = 0;
+$sentDisabled = bc_pricing_diff_and_notify($db, 1, 'cg-data', $snapBeforeStatus, [1], [10], 'plan_price');
+p_assert('Status-only disable in diff_and_notify sends 1 status campaign', count($GLOBALS['stub_campaigns']) === 1 && $sentDisabled === 2 && stripos($GLOBALS['stub_campaigns'][0], 'Unavailable') !== false);
+
+$GLOBALS['stub_campaigns'] = [];
+$GLOBALS['stub_queue_items'] = [];
+$snapBeforeReenable = bc_pricing_snapshot_params($db, 1, [1], [10], 'plan_price');
+$GLOBALS['stub_param_rows']['smart'][0]['status'] = 1;
+$GLOBALS['stub_param_rows']['api'][0]['status'] = 1;
+$sentEnabled = bc_pricing_diff_and_notify($db, 1, 'cg-data', $snapBeforeReenable, [1], [10], 'plan_price');
+p_assert('Status-only re-enable in diff_and_notify sends 1 available campaign', count($GLOBALS['stub_campaigns']) === 1 && $sentEnabled === 2 && stripos($GLOBALS['stub_campaigns'][0], 'Available') !== false);
+
+// Test API gateway status toggle helper
+$GLOBALS['stub_campaigns'] = [];
+$GLOBALS['stub_queue_items'] = [];
+$noChangeApi = bc_pricing_notify_api_status_change($db, 1, 'airtime', 'vtpass.com', 1, 1);
+$offApi = bc_pricing_notify_api_status_change($db, 1, 'airtime', 'vtpass.com', 1, 0);
+$onApi = bc_pricing_notify_api_status_change($db, 1, 'airtime', 'vtpass.com', 0, 1);
+p_assert('API status helper notifies only when status flips', $noChangeApi === 0 && $offApi === 2 && $onApi === 2 && count($GLOBALS['stub_campaigns']) === 2);
 
 echo "\nSUMMARY: checks=$checks fails=$fails\n";
 exit($fails > 0 ? 1 : 0);

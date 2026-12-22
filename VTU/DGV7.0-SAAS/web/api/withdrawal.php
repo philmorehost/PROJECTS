@@ -90,13 +90,29 @@ if ($select_vendor_table) {
 				exit;
 			}
 
-			$action_function = 1;
-			$_SESSION["user_session"] = $get_logged_user_details["username"];
-			include_once("../func/bank-transfer.php");
-			
-			$api_json_response_encode = $json_response_encode;
-			alterUser($get_logged_user_details["username"], "last_login", date('Y-m-d H:i:s.u'));
-			unset($_SESSION["user_session"]);
+			require_once __DIR__ . '/../../func/bc-withdrawal-eligibility.php';
+			$withdrawal_elig = bc_withdrawal_get_user_eligibility($connection_server, (int)$get_vendor_details["id"], (string)$get_logged_user_details["username"]);
+			if (empty($withdrawal_elig['eligible'])) {
+				$api_json_response_encode = json_encode(array(
+					"status" => "failed",
+					"code" => "WITHDRAWAL_ELIGIBILITY_UNMET",
+					"desc" => bc_withdrawal_ineligible_message($withdrawal_elig),
+					"eligibility" => $withdrawal_elig,
+				), true);
+				if (!isset($api_post_info_from_app) || !is_array($api_post_info_from_app)) {
+					echo $api_json_response_encode;
+					mysqli_close($connection_server);
+					exit;
+				}
+			} else {
+				$action_function = 1;
+				$_SESSION["user_session"] = $get_logged_user_details["username"];
+				include_once("../func/bank-transfer.php");
+
+				$api_json_response_encode = $json_response_encode;
+				alterUser($get_logged_user_details["username"], "last_login", date('Y-m-d H:i:s.u'));
+				unset($_SESSION["user_session"]);
+			}
 		} elseif ((int)$get_logged_user_details["status"] !== 1 || !empty($get_logged_user_details["is_blocked"])) {
 			$api_json_response_encode = json_encode(["status" => "failed", "desc" => "Your account is currently suspended or blocked."], true);
 		} elseif (!$is_app_session && (int)$get_logged_user_details["api_status"] !== 1) {

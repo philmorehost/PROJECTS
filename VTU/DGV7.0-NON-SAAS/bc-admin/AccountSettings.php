@@ -1152,6 +1152,20 @@ if (isset($_POST["update-withdrawal-settings"])) {
     exit();
 }
 
+if (isset($_POST["update-withdrawal-eligibility"])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    require_once __DIR__ . "/../func/bc-withdrawal-eligibility.php";
+    $elig_save = bc_withdrawal_save_eligibility_settings(
+        $connection_server,
+        (int)$get_logged_admin_details["id"],
+        $_POST["min_withdrawal_tx_amount"] ?? '',
+        $_POST["min_withdrawal_tx_count"] ?? ''
+    );
+    $_SESSION["product_purchase_response"] = $elig_save["message"];
+    header("Location: " . $_SERVER["REQUEST_URI"]);
+    exit();
+}
+
 if (isset($_POST['set-demo-lock-key'])) {
     $new_demo_key = trim($_POST['demo_lock_key'] ?? '');
     $confirm_demo_key = trim($_POST['demo_lock_key_confirm'] ?? '');
@@ -1984,6 +1998,29 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
                                 </div>
                                 <div class="text-end mt-4">
                                     <button type="submit" name="update-withdrawal-settings" class="btn btn-primary px-4 fw-bold rounded-pill">Save Settings</button>
+                                </div>
+                            </form>
+
+                            <hr class="my-4">
+                            <?php
+                                require_once __DIR__ . "/../func/bc-withdrawal-eligibility.php";
+                                $as_elig_cfg = bc_withdrawal_get_eligibility_settings($connection_server, (int)$get_logged_admin_details['id']);
+                            ?>
+                            <h6 class="fw-bold mb-1">Withdrawal Eligibility Thresholds</h6>
+                            <p class="small text-muted mb-3">Users must satisfy both cumulative completed transaction volume and completed transaction count before withdrawals are unlocked (wallet deposits and refunds are excluded).</p>
+                            <form method="post"><?php echo bc_csrf_field(); ?>
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-bold">MIN QUALIFYING TRANSACTION VOLUME (₦)</label>
+                                        <input name="min_withdrawal_tx_amount" type="number" step="0.01" min="0" value="<?php echo htmlspecialchars((string)$as_elig_cfg['min_tx_amount'], ENT_QUOTES, 'UTF-8'); ?>" class="form-control" required />
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-bold">MIN SEPARATE COMPLETED TRANSACTIONS</label>
+                                        <input name="min_withdrawal_tx_count" type="number" step="1" min="0" value="<?php echo htmlspecialchars((string)$as_elig_cfg['min_tx_count'], ENT_QUOTES, 'UTF-8'); ?>" class="form-control" required />
+                                    </div>
+                                </div>
+                                <div class="text-end mt-4">
+                                    <button type="submit" name="update-withdrawal-eligibility" class="btn btn-primary px-4 fw-bold rounded-pill">Save Eligibility Thresholds</button>
                                 </div>
                             </form>
                         </div>

@@ -45,7 +45,10 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             	if(is_numeric($apistatus) && in_array($apistatus, array("0", "1"))){
             		$select_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id' && api_type='airtime'");
                 	if(mysqli_num_rows($select_api_lists) == 1){
+                    	$api_row = mysqli_fetch_assoc($select_api_lists);
+                    	$prev_api_status = (int)($api_row['status'] ?? 1);
                     	mysqli_query($connection_server, "UPDATE sas_apis SET api_key='$apikey', status='$apistatus' WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id' && api_type='airtime'");
+                    	bc_pricing_notify_api_status_change($connection_server, (int)$get_logged_admin_details["id"], 'airtime', (string)($api_row['api_base_url'] ?? ''), $prev_api_status, (int)$apistatus);
                     	//APIkey Updated Successfully
                     	$json_response_array = array("desc" => "APIkey Updated Successfully");
                     	$json_response_encode = json_encode($json_response_array,true);
@@ -106,9 +109,16 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
         if(!empty($api_ids)){
             $api_list = implode(',', $api_ids);
+            $cleared_any = false;
             mysqli_query($connection_server, "DELETE FROM sas_smart_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
             mysqli_query($connection_server, "DELETE FROM sas_agent_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
             mysqli_query($connection_server, "DELETE FROM sas_api_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
+            if ($cleared_any) {
+                bc_pricing_notify_deleted($connection_server, (int)$vid, 'airtime', 'Airtime (All Plans)');
+            }
             $_SESSION["product_purchase_response"] = "All Airtime plans cleared successfully.";
         } else {
             $_SESSION["product_purchase_response"] = "No Airtime API configured to clear plans for.";

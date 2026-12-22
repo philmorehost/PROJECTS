@@ -92,13 +92,26 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
 	
     if(isset($_POST["update-withdrawal-settings"])){
+        require_once __DIR__ . "/../func/bc-withdrawal-eligibility.php";
         $withdrawal_fee = mysqli_real_escape_string($connection_server, (float)$_POST["withdrawal_fee"]);
         $crypto_swap_fee = mysqli_real_escape_string($connection_server, (float)$_POST["crypto_swap_fee"]);
         $approve_withdrawal = isset($_POST["approve_withdrawal"]) ? 1 : 0;
         $payout_provider = mysqli_real_escape_string($connection_server, trim($_POST["payout_provider"]));
 
         mysqli_query($connection_server, "UPDATE sas_vendors SET withdrawal_fee='$withdrawal_fee', crypto_swap_fee='$crypto_swap_fee', approve_withdrawal='$approve_withdrawal', payout_provider='$payout_provider' WHERE id='".$get_logged_admin_details["id"]."'");
-        $_SESSION["product_purchase_response"] = "Settings Updated Successfully";
+        $elig_msg = "";
+        if (isset($_POST["min_withdrawal_tx_amount"]) || isset($_POST["min_withdrawal_tx_count"])) {
+            $elig_save = bc_withdrawal_save_eligibility_settings(
+                $connection_server,
+                (int)$get_logged_admin_details["id"],
+                $_POST["min_withdrawal_tx_amount"] ?? '',
+                $_POST["min_withdrawal_tx_count"] ?? ''
+            );
+            if (empty($elig_save["ok"])) {
+                $elig_msg = " " . ($elig_save["message"] ?? "Invalid eligibility threshold values.");
+            }
+        }
+        $_SESSION["product_purchase_response"] = $elig_msg !== "" ? ("Withdrawal settings saved, but eligibility thresholds were not updated:" . $elig_msg) : "Settings Updated Successfully";
         header("Location: ".$_SERVER["REQUEST_URI"]);
         exit();
     }
@@ -434,6 +447,26 @@ bc_adm_head("Payment Gateway | " . ($get_all_super_admin_site_details["site_titl
                                         <input name="crypto_swap_fee" type="number" step="any" value="<?php echo $get_logged_admin_details['crypto_swap_fee']; ?>" class="form-control form-control-lg bg-light border-0" placeholder="0.00" />
                                     </div>
                                     <small class="text-muted text-xs">Charge for swapping Crypto to NGN.</small>
+                                </div>
+                                <?php
+                                    require_once __DIR__ . "/../func/bc-withdrawal-eligibility.php";
+                                    $pg_elig_cfg = bc_withdrawal_get_eligibility_settings($connection_server, (int)$get_logged_admin_details['id']);
+                                ?>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-muted text-uppercase">Min Qualifying Volume (NGN)</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-light border-0">₦</span>
+                                        <input name="min_withdrawal_tx_amount" type="number" step="0.01" min="0" value="<?php echo htmlspecialchars((string)$pg_elig_cfg['min_tx_amount'], ENT_QUOTES, 'UTF-8'); ?>" class="form-control form-control-lg bg-light border-0" placeholder="50000" required />
+                                    </div>
+                                    <small class="text-muted text-xs">Minimum cumulative completed transactions required to unlock withdrawals (default ₦50,000).</small>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-muted text-uppercase">Min Completed Transactions</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-light border-0">#</span>
+                                        <input name="min_withdrawal_tx_count" type="number" step="1" min="0" value="<?php echo htmlspecialchars((string)$pg_elig_cfg['min_tx_count'], ENT_QUOTES, 'UTF-8'); ?>" class="form-control form-control-lg bg-light border-0" placeholder="50" required />
+                                    </div>
+                                    <small class="text-muted text-xs">Minimum separate completed transactions required to unlock withdrawals (default 50).</small>
                                 </div>
                                 <div class="col-md-6">
                                     <div class="p-3 border rounded-4 bg-light d-flex align-items-center justify-content-between">

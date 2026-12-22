@@ -153,6 +153,9 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
     if(isset($_POST["clear-all-epin-plans"])){
         mysqli_query($connection_server, "DELETE FROM sas_databundle_plans WHERE vendor_id='".$get_logged_admin_details["id"]."' AND service_type='$service_type'");
+        if (mysqli_affected_rows($connection_server) > 0) {
+            bc_pricing_notify_deleted($connection_server, (int)$get_logged_admin_details["id"], 'print_' . strtolower($service_type), $current_title . ' (All EPIN Plans)');
+        }
         $_SESSION["product_purchase_response"] = "All EPIN-enabled $service_type plans cleared successfully.";
         header("Location: DataBundleCard.php?type=$service_type");
         exit();
