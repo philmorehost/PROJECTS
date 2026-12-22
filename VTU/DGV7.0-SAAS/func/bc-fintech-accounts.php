@@ -214,6 +214,167 @@ if (!function_exists('bc_fintech_kyb_categories')) {
     }
 }
 
+if (!function_exists('bc_fintech_kyb_settings')) {
+    /**
+     * Per-vendor Business Upgrade policy settings stored in sas_settings.
+     *
+     * @return array{min_funding:float,funding_mode:string,allow_no_cac:bool}
+     */
+    function bc_fintech_kyb_settings($vendor_id) {
+        global $connection_server;
+        $out = [
+            'min_funding'  => 0.0,
+            'funding_mode' => 'total_funding',
+            'allow_no_cac' => true,
+        ];
+        $vid = (int)$vendor_id;
+        if ($vid <= 0 || !($connection_server instanceof mysqli)) return $out;
+        $q = @mysqli_query($connection_server, "SELECT setting_name, setting_value FROM sas_settings WHERE vendor_id='$vid' AND setting_name IN ('business_upgrade_min_funding','business_upgrade_funding_mode','business_upgrade_allow_no_cac')");
+        if (!$q) return $out;
+        while ($r = mysqli_fetch_assoc($q)) {
+            $k = (string)($r['setting_name'] ?? '');
+            $v = trim((string)($r['setting_value'] ?? ''));
+            if ($k === 'business_upgrade_min_funding' && is_numeric($v)) {
+                $out['min_funding'] = max(0.0, round((float)$v, 2));
+            } elseif ($k === 'business_upgrade_funding_mode' && in_array($v, ['total_funding', 'current_balance'], true)) {
+                $out['funding_mode'] = $v;
+            } elseif ($k === 'business_upgrade_allow_no_cac') {
+                $out['allow_no_cac'] = !in_array(strtolower($v), ['0', 'false', 'off', 'no'], true);
+            }
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('bc_fintech_kyb_save_settings')) {
+    function bc_fintech_kyb_save_settings($vendor_id, $min_funding, $funding_mode, $allow_no_cac) {
+        global $connection_server;
+        $vid = (int)$vendor_id;
+        if ($vid <= 0 || !($connection_server instanceof mysqli)) return false;
+        $min_val = number_format(max(0.0, round((float)$min_funding, 2)), 2, '.', '');
+        $mode_val = in_array($funding_mode, ['total_funding', 'current_balance'], true) ? $funding_mode : 'total_funding';
+        $nocac_val = $allow_no_cac ? '1' : '0';
+        $pairs = [
+            'business_upgrade_min_funding'  => $min_val,
+            'business_upgrade_funding_mode' => $mode_val,
+            'business_upgrade_allow_no_cac' => $nocac_val,
+        ];
+        foreach ($pairs as $name => $val) {
+            $n_esc = mysqli_real_escape_string($connection_server, $name);
+            $v_esc = mysqli_real_escape_string($connection_server, $val);
+            $q_ex = @mysqli_query($connection_server, "SELECT id FROM sas_settings WHERE vendor_id='$vid' AND setting_name='$n_esc' LIMIT 1");
+            if ($q_ex && mysqli_num_rows($q_ex) > 0) {
+                @mysqli_query($connection_server, "UPDATE sas_settings SET setting_value='$v_esc' WHERE vendor_id='$vid' AND setting_name='$n_esc'");
+            } else {
+                @mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ('$vid', '$n_esc', '$v_esc')");
+            }
+        }
+        return true;
+    }
+}
+
+if (!function_exists('bc_fintech_kyb_funding_status')) {
+    /**
+     * Evaluate whether a user meets the vendor's Business Upgrade minimum wallet funding requirement.
+     *
+     * @return array{required:float,current:float,shortfall:float,met:bool,mode:string}
+     */
+    function bc_fintech_kyb_funding_status($user, $vendor_id) {
+        global $connection_server;
+        $settings = bc_fintech_kyb_settings($vendor_id);
+        $required = (float)$settings['min_funding'];
+        $mode     = (string)$settings['funding_mode'];
+        $vid      = (int)$vendor_id;
+        $uid      = (int)($user['id'] ?? 0);
+        $uname    = trim((string)($user['username'] ?? ''));
+
+        if ($required <= 0.0) {
+            return ['required' => 0.0, 'current' => 0.0, 'shortfall' => 0.0, 'met' => true, 'mode' => $mode];
+        }
+
+        $current = 0.0;
+        if ($connection_server instanceof mysqli && $vid > 0) {
+            if ($mode === 'current_balance') {
+                if ($uid > 0) {
+                    $qb = @mysqli_query($connection_server, "SELECT balance FROM sas_users WHERE id='$uid' AND vendor_id='$vid' LIMIT 1");
+                    if ($qb && ($rb = mysqli_fetch_assoc($qb))) {
+                        $current = max(0.0, (float)($rb['balance'] ?? 0));
+                    } else {
+                        $current = max(0.0, (float)($user['balance'] ?? 0));
+                    }
+                } else {
+                    $current = max(0.0, (float)($user['balance'] ?? 0));
+                }
+            } else {
+                if ($uname !== '') {
+                    $stmt = @mysqli_prepare($connection_server, "SELECT COALESCE(SUM(discounted_amount), 0) AS total FROM sas_transactions WHERE vendor_id = ? AND username = ? AND status = 1 AND (type_alternative LIKE '%credit%' OR type_alternative LIKE '%received%' OR type_alternative LIKE '%commission%' OR type_alternative LIKE '%funding%' OR type_alternative LIKE '%deposit%')");
+                    if ($stmt) {
+                        mysqli_stmt_bind_param($stmt, "is", $vid, $uname);
+                        mysqli_stmt_execute($stmt);
+                        $res = mysqli_stmt_get_result($stmt);
+                        $row = $res ? mysqli_fetch_assoc($res) : null;
+                        $current = max(0.0, (float)($row['total'] ?? 0));
+                        mysqli_stmt_close($stmt);
+                    }
+                }
+                if ($current <= 0.0 && isset($user['balance'])) {
+                    $current = max(0.0, (float)$user['balance']);
+                }
+            }
+        }
+
+        $shortfall = max(0.0, round($required - $current, 2));
+        return [
+            'required'  => round($required, 2),
+            'current'   => round($current, 2),
+            'shortfall' => $shortfall,
+            'met'       => ($shortfall <= 0.0),
+            'mode'      => $mode,
+        ];
+    }
+}
+
+if (!function_exists('bc_fintech_kyb_save_sole_prop_profile')) {
+    function bc_fintech_kyb_save_sole_prop_profile($vendor_id, $user_id, array $profile) {
+        global $connection_server;
+        $vid = (int)$vendor_id;
+        $uid = (int)$user_id;
+        if ($vid <= 0 || $uid <= 0 || !($connection_server instanceof mysqli)) return false;
+        $name = 'kyb_sole_prop_' . $uid;
+        $val  = json_encode([
+            'registration_type'    => 'unregistered',
+            'business_address'     => trim((string)($profile['business_address'] ?? '')),
+            'business_description' => trim((string)($profile['business_description'] ?? '')),
+            'alt_doc_type'         => trim((string)($profile['alt_doc_type'] ?? '')),
+            'saved_at'             => date('Y-m-d H:i:s'),
+        ], JSON_UNESCAPED_UNICODE);
+        $n_esc = mysqli_real_escape_string($connection_server, $name);
+        $v_esc = mysqli_real_escape_string($connection_server, (string)$val);
+        $q_ex = @mysqli_query($connection_server, "SELECT id FROM sas_settings WHERE vendor_id='$vid' AND setting_name='$n_esc' LIMIT 1");
+        if ($q_ex && mysqli_num_rows($q_ex) > 0) {
+            @mysqli_query($connection_server, "UPDATE sas_settings SET setting_value='$v_esc' WHERE vendor_id='$vid' AND setting_name='$n_esc'");
+        } else {
+            @mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ('$vid', '$n_esc', '$v_esc')");
+        }
+        return true;
+    }
+}
+
+if (!function_exists('bc_fintech_kyb_get_sole_prop_profile')) {
+    function bc_fintech_kyb_get_sole_prop_profile($vendor_id, $user_id) {
+        global $connection_server;
+        $vid = (int)$vendor_id;
+        $uid = (int)$user_id;
+        if ($vid <= 0 || $uid <= 0 || !($connection_server instanceof mysqli)) return null;
+        $n_esc = mysqli_real_escape_string($connection_server, 'kyb_sole_prop_' . $uid);
+        $q = @mysqli_query($connection_server, "SELECT setting_value FROM sas_settings WHERE vendor_id='$vid' AND setting_name='$n_esc' LIMIT 1");
+        $r = $q ? mysqli_fetch_assoc($q) : null;
+        if (!$r || empty($r['setting_value'])) return null;
+        $d = json_decode((string)$r['setting_value'], true);
+        return is_array($d) ? $d : null;
+    }
+}
+
 /** Null-safe snapshot predicates for trusted, fixed column names only. */
 function bc_fintech_kyb_snapshot_sql($row,$fields){
     global $connection_server;
@@ -249,10 +410,28 @@ if (!function_exists('bc_fintech_kyb_submit')) {
         if (!$q_state || mysqli_num_rows($q_state) !== 1) return 'Account not found.';
         if ((int)(mysqli_fetch_assoc($q_state)['kyb_status'] ?? 0) === 1) return 'Your request is already under review.';
 
-        $name = trim((string)($fields['business_name'] ?? ''));
+        $kyb_settings = bc_fintech_kyb_settings($vendor_id);
+        if ((float)$kyb_settings['min_funding'] > 0.0) {
+            $fs = bc_fintech_kyb_funding_status($user, $vendor_id);
+            if (empty($fs['met'])) {
+                return 'Business upgrade requires minimum wallet funding of NGN ' . number_format((float)$fs['required'], 2)
+                    . ' (remaining shortfall: NGN ' . number_format((float)$fs['shortfall'], 2)
+                    . '). Please fund your wallet first to get started.';
+            }
+        }
+
+        $reg_type = strtolower(trim((string)($fields['registration_type'] ?? 'registered')));
+        if ($reg_type !== 'unregistered') $reg_type = 'registered';
+        if ($reg_type === 'unregistered' && empty($kyb_settings['allow_no_cac'])) {
+            return 'Unregistered sole-proprietor upgrades are currently disabled. Please provide your CAC registration details.';
+        }
+
+        $name  = trim((string)($fields['business_name'] ?? ''));
         $regno = trim((string)($fields['registration_no'] ?? ''));
-        $cat = trim((string)($fields['category'] ?? ''));
-        $doc = trim((string)($fields['document'] ?? ''));
+        $cat   = trim((string)($fields['category'] ?? ''));
+        $doc   = trim((string)($fields['document'] ?? ''));
+        $baddr = trim((string)($fields['business_address'] ?? ''));
+        $bdesc = trim((string)($fields['business_description'] ?? ''));
 
         // These limits match the VARCHAR widths. mbstring is not guaranteed to be compiled in
         // (this deployment runs `php -n` in CI), so measure with a fallback that still counts
@@ -263,9 +442,18 @@ if (!function_exists('bc_fintech_kyb_submit')) {
             return $count === false ? strlen($v) : $count;
         };
         if ($name === '' || $len($name) > 200) return 'Enter the registered business name (200 characters max).';
-        if ($regno === '' || $len($regno) > 80) return 'Enter the business registration number.';
         if (!array_key_exists($cat, bc_fintech_kyb_categories())) return 'Choose a valid business category.';
-        if ($doc === '') return 'Upload your business registration document.';
+
+        if ($reg_type === 'unregistered') {
+            if ($baddr === '' || $len($baddr) > 250) return 'Enter your business operating address (250 characters max).';
+            if ($bdesc === '' || $len($bdesc) > 500) return 'Describe your business activities (500 characters max).';
+            if ($regno === '') $regno = 'NO-CAC';
+            if ($len($regno) > 80) $regno = substr($regno, 0, 80);
+            if ($doc === '') $doc = 'NO-CAC-DECLARATION';
+        } else {
+            if ($regno === '' || $len($regno) > 80) return 'Enter the business registration number.';
+            if ($doc === '') return 'Upload your business registration document.';
+        }
 
         $esc = function ($v) use ($connection_server) { return mysqli_real_escape_string($connection_server, $v); };
         $ok = mysqli_query($connection_server, "UPDATE sas_users SET
@@ -279,7 +467,17 @@ if (!function_exists('bc_fintech_kyb_submit')) {
             kyb_reviewed_at=NULL,
             kyb_reviewed_by=NULL
             WHERE id='$user_id' AND vendor_id='$vendor_id' AND kyb_status IN (0,3) AND status=1 AND (is_blocked=0 OR is_blocked IS NULL) AND (account_type='personal' OR ((account_type IS NULL OR account_type='') AND account_level IN (1,2)))");
-        return ($ok && mysqli_affected_rows($connection_server)===1) ? true : 'Could not save the request.';
+        if ($ok && mysqli_affected_rows($connection_server) === 1) {
+            if ($reg_type === 'unregistered') {
+                bc_fintech_kyb_save_sole_prop_profile($vendor_id, $user_id, [
+                    'business_address'     => $baddr,
+                    'business_description' => $bdesc,
+                    'alt_doc_type'         => (string)($fields['alt_doc_type'] ?? ''),
+                ]);
+            }
+            return true;
+        }
+        return 'Could not save the request.';
     }
 }
 
