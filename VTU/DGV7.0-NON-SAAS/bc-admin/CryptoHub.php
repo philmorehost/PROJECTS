@@ -5,6 +5,7 @@ include("../func/bc-admin-config.php");
 include("../func/bc-crypto-func.php");
 require_once __DIR__ . '/../func/bc-crypto-a2p.php';
 require_once __DIR__ . '/../func/bc-blockpayne.php';
+include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
 $vid = (int)$get_logged_admin_details['id'];
 $adminEmail = (string)($get_logged_admin_details['email'] ?? '');
@@ -79,6 +80,59 @@ if (isset($_POST['save_a2p_config'])) {
 
     $savedOk = bc_crypto_a2p_save_config($vid, $newCfg);
     if ($savedOk) {
+        $crypto_changes = [];
+        if ($newCfg['rate_mode'] === 'manual' && abs((float)$newCfg['usd_ngn_rate'] - (float)($curCfg['usd_ngn_rate'] ?? 0)) >= 0.01) {
+            $old_r = (float)($curCfg['usd_ngn_rate'] ?? 0);
+            $new_r = (float)$newCfg['usd_ngn_rate'];
+            $crypto_changes[] = ['label' => 'USD/NGN Desk Rate', 'old' => bc_pricing_fmt_ngn($old_r), 'new' => bc_pricing_fmt_ngn($new_r), 'favorable' => ($new_r < $old_r)];
+        }
+        if (abs((float)$newCfg['buy_markup_pct'] - (float)($curCfg['buy_markup_pct'] ?? 0)) >= 0.005) {
+            $old_m = (float)($curCfg['buy_markup_pct'] ?? 0);
+            $new_m = (float)$newCfg['buy_markup_pct'];
+            $crypto_changes[] = ['label' => 'Crypto Buy Markup', 'old' => bc_pricing_fmt_pct($old_m), 'new' => bc_pricing_fmt_pct($new_m), 'favorable' => ($new_m < $old_m)];
+        }
+        if (abs((float)$newCfg['sell_markdown_pct'] - (float)($curCfg['sell_markdown_pct'] ?? 0)) >= 0.005) {
+            $old_s = (float)($curCfg['sell_markdown_pct'] ?? 0);
+            $new_s = (float)$newCfg['sell_markdown_pct'];
+            $crypto_changes[] = ['label' => 'Crypto Sell Spread', 'old' => bc_pricing_fmt_pct($old_s), 'new' => bc_pricing_fmt_pct($new_s), 'favorable' => ($new_s < $old_s)];
+        }
+        if (abs((float)$newCfg['swap_fee_pct'] - (float)($curCfg['swap_fee_pct'] ?? 0)) >= 0.005) {
+            $old_sw = (float)($curCfg['swap_fee_pct'] ?? 0);
+            $new_sw = (float)$newCfg['swap_fee_pct'];
+            $crypto_changes[] = ['label' => 'Crypto Swap Fee', 'old' => bc_pricing_fmt_pct($old_sw), 'new' => bc_pricing_fmt_pct($new_sw), 'favorable' => ($new_sw < $old_sw)];
+        }
+        $enabled_assets = [];
+        $disabled_assets = [];
+        foreach ($catalogue as $code => $meta) {
+            $prev_a = $curCfg['assets'][$code] ?? [];
+            $now_a = $newCfg['assets'][$code] ?? [];
+            $was_on = !empty($prev_a['enabled']);
+            $is_on = !empty($now_a['enabled']);
+            if ($was_on !== $is_on) {
+                if ($is_on) $enabled_assets[] = strtoupper($code);
+                else $disabled_assets[] = strtoupper($code);
+            }
+            $old_bn = (float)($prev_a['manual_buy_ngn'] ?? 0);
+            $new_bn = (float)($now_a['manual_buy_ngn'] ?? 0);
+            if (($old_bn > 0 || $new_bn > 0) && abs($new_bn - $old_bn) >= 0.01) {
+                $crypto_changes[] = ['label' => strtoupper($code) . ' Manual Buy Rate', 'old' => ($old_bn > 0 ? bc_pricing_fmt_ngn($old_bn) : 'Auto'), 'new' => ($new_bn > 0 ? bc_pricing_fmt_ngn($new_bn) : 'Auto'), 'favorable' => ($new_bn > 0 && ($old_bn <= 0 || $new_bn < $old_bn))];
+            }
+            $old_sn = (float)($prev_a['manual_sell_ngn'] ?? 0);
+            $new_sn = (float)($now_a['manual_sell_ngn'] ?? 0);
+            if (($old_sn > 0 || $new_sn > 0) && abs($new_sn - $old_sn) >= 0.01) {
+                $crypto_changes[] = ['label' => strtoupper($code) . ' Manual Sell Rate', 'old' => ($old_sn > 0 ? bc_pricing_fmt_ngn($old_sn) : 'Auto'), 'new' => ($new_sn > 0 ? bc_pricing_fmt_ngn($new_sn) : 'Auto'), 'favorable' => ($new_sn > 0 && ($old_sn <= 0 || $new_sn > $old_sn))];
+            }
+        }
+        if (!empty($crypto_changes)) {
+            bc_pricing_notify_changes($connection_server, $vid, 'crypto_hub', $crypto_changes);
+        }
+        if (!empty($enabled_assets)) {
+            bc_pricing_notify_status($connection_server, $vid, 'crypto_hub', 'Crypto Hub (' . implode(', ', $enabled_assets) . ')', true);
+        }
+        if (!empty($disabled_assets)) {
+            bc_pricing_notify_status($connection_server, $vid, 'crypto_hub', 'Crypto Hub (' . implode(', ', $disabled_assets) . ')', false);
+        }
+
         $bpCfgSave = function_exists('bc_bp_get_config') ? bc_bp_get_config($vid) : [];
         if (function_exists('bc_sec_audit')) {
             bc_sec_audit($vid, 'admin', $adminEmail, 'crypto_a2p_config_save', 'crypto_a2p', !empty($bpCfgSave['enabled']) ? 'Updated rates, markups, and BlockPayne asset routing' : 'Updated rates, markups, and deposit wallets');

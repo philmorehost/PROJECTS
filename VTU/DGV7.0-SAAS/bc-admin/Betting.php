@@ -4,6 +4,35 @@ bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
+if (isset($_GET["action"]) && isset($_GET["product_id"]) && isset($_GET["api_id"])) {
+    $action = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["action"])));
+    $product_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["product_id"])));
+    $api_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["api_id"])));
+    $pricing_tables = ['sas_smart_parameter_values', 'sas_agent_parameter_values', 'sas_api_parameter_values'];
+    $vid = (int)$get_logged_admin_details["id"];
+    $pq = @mysqli_query($connection_server, "SELECT product_name FROM sas_products WHERE vendor_id='$vid' AND id='$product_id' LIMIT 1");
+    $pname = ($pq && ($pr = mysqli_fetch_assoc($pq))) ? strtoupper(trim((string)$pr['product_name'])) : ('#' . $product_id);
+
+    if ($action == "enable" || $action == "disable") {
+        $new_status = ($action == "enable") ? 1 : 0;
+        foreach ($pricing_tables as $table) {
+            mysqli_query($connection_server, "UPDATE $table SET status='$new_status' WHERE vendor_id='$vid' && product_id='$product_id' && api_id='$api_id'");
+        }
+        bc_pricing_notify_status($connection_server, $vid, 'betting', 'Betting (' . $pname . ')', ($new_status === 1));
+        $_SESSION["product_purchase_response"] = "Biller status updated successfully.";
+    } elseif ($action == "delete") {
+        foreach ($pricing_tables as $table) {
+            mysqli_query($connection_server, "DELETE FROM $table WHERE vendor_id='$vid' && product_id='$product_id' && api_id='$api_id'");
+        }
+        bc_pricing_notify_deleted($connection_server, $vid, 'betting', 'Betting (' . $pname . ')');
+        $_SESSION["product_purchase_response"] = "Biller deleted successfully.";
+    } else {
+        $_SESSION["product_purchase_response"] = "Invalid action.";
+    }
+    header("Location: Betting.php");
+    exit();
+}
+
 if (isset($_POST["update-key"])) {
     $api_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["api-id"])));
     $apikey = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["api-key"])));
@@ -14,7 +43,10 @@ if (isset($_POST["update-key"])) {
             if (is_numeric($apistatus) && in_array($apistatus, array("0", "1"))) {
                 $select_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && id='$api_id' && api_type='betting'");
                 if (mysqli_num_rows($select_api_lists) == 1) {
+                    $api_row = mysqli_fetch_assoc($select_api_lists);
+                    $prev_api_status = (int)($api_row['status'] ?? 1);
                     mysqli_query($connection_server, "UPDATE sas_apis SET api_key='$apikey', status='$apistatus' WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && id='$api_id' && api_type='betting'");
+                    bc_pricing_notify_api_status_change($connection_server, (int)$get_logged_admin_details["id"], 'betting', (string)($api_row['api_base_url'] ?? ''), $prev_api_status, (int)$apistatus);
                     //APIkey Updated Successfully
                     $json_response_array = array("desc" => "APIkey Updated Successfully");
                     $json_response_encode = json_encode($json_response_array, true);
@@ -73,11 +105,11 @@ if (isset($_POST["install-product"])) {
 }
 
 if (isset($_POST["update-price"])) {
-    $api_id_array = $_POST["api-id"];
-    $product_id_array = $_POST["product-id"];
-    $product_name_array = $_POST["product-name"];
-    $smart_price_array = $_POST["smart-price"];
-    $api_price_array = $_POST["api-price"];
+    $api_id_array = (array)($_POST["api-id"] ?? []);
+    $product_id_array = (array)($_POST["product-id"] ?? []);
+    $product_name_array = (array)($_POST["product-name"] ?? []);
+    $smart_price_array = (array)($_POST["smart-price"] ?? []);
+    $api_price_array = (array)($_POST["api-price"] ?? []);
     $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
     if (count($api_id_array) == count($product_id_array)) {
         $vid = (int)$get_logged_admin_details["id"];
@@ -419,7 +451,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                         <table class="table table-hover align-middle mb-0">
                             <thead class="bg-light">
                             <tr>
-                                <th>Biller Name</th><th>Personal (%)</th><th>Business (%)</th><th class="text-end">Actions</th>
+                                <th>Biller Name</th><th>Personal (%)</th><th>Business (%)</th><th>Status</th><th class="text-end">Actions</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -436,6 +468,9 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
 
                                         if(mysqli_num_rows($product_smart_table) > 0){
                                             while(($product_smart_details = mysqli_fetch_assoc($product_smart_table)) && ($product_agent_details = mysqli_fetch_assoc($product_agent_table)) && ($product_api_details = mysqli_fetch_assoc($product_api_table))){
+                                                $status_badge = ($product_smart_details['status'] == 1) ? '<span class="text-success small fw-bold">Active</span>' : '<span class="text-muted small fw-bold">Hidden</span>';
+                                                $action_link = ($product_smart_details['status'] == 1) ? 'disable' : 'enable';
+                                                $action_btn_class = ($product_smart_details['status'] == 1) ? 'text-warning' : 'text-primary';
                                                 $package_display_name = !empty($product_smart_details["val_4"]) ? $product_smart_details["val_4"] : strtoupper($products);
                                                 echo '
                                                 <tr>
@@ -447,7 +482,9 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                                                     </td>
                                                     <td><input id="'.strtolower($products).'_smart_level" name="smart-price[]" type="number" step="any" value="'.$product_smart_details["val_1"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
                                                     <td><input id="'.strtolower($products).'_api_level" name="api-price[]" type="number" step="any" value="'.$product_api_details["val_1"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
+                                                    <td>'.$status_badge.'</td>
                                                     <td class="text-end pe-3">
+                                                        <a href="Betting.php?action='.$action_link.'&product_id='.$product_smart_details["product_id"].'&api_id='.$product_smart_details["api_id"].'" class="btn btn-sm btn-light border '.$action_btn_class.'" title="'.ucfirst($action_link).'"><i class="bi bi-power"></i></a>
                                                         <a href="Betting.php?action=delete&product_id='.$product_smart_details["product_id"].'&api_id='.$product_smart_details["api_id"].'" class="btn btn-sm btn-light border text-danger" onclick="return confirm(\'Delete this biller?\')"><i class="bi bi-trash"></i></a>
                                                     </td>
                                                 </tr>';

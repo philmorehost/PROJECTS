@@ -236,7 +236,10 @@ if (isset($_POST["update-key"])) {
             if (is_numeric($apistatus) && in_array($apistatus, array("0", "1"))) {
                 $select_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='$vid' && id='$api_id' && api_type='gift-card'");
                 if (mysqli_num_rows($select_api_lists) == 1) {
+                    $api_row = mysqli_fetch_assoc($select_api_lists);
+                    $prev_api_status = (int)($api_row['status'] ?? 1);
                     mysqli_query($connection_server, "UPDATE sas_apis SET api_key='$combined_key', status='$apistatus' WHERE vendor_id='$vid' && id='$api_id' && api_type='gift-card'");
+                    bc_pricing_notify_api_status_change($connection_server, (int)$vid, 'gift-card', (string)($api_row['api_base_url'] ?? ''), $prev_api_status, (int)$apistatus);
                     $json_response_array = array("desc" => "Reloadly API Credentials Updated Successfully");
                 } else {
                     $json_response_array = array("desc" => "API Listing Not Found");
