@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="490" viewBox="0 0 560 490" fill="none">
+  <defs>
+    <linearGradient id="card" x1="143" y1="83" x2="412" y2="397" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#F7F6FF"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="197" y1="113" x2="372" y2="359" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F3F0FF"/><stop offset="1" stop-color="#E9E6FF"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="163" y1="291" x2="395" y2="289" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8577ED"/><stop offset="1" stop-color="#6758D5"/>
+    </linearGradient>
+    <filter id="shadow" x="85" y="52" width="389" height="407" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset dy="16"/><feGaussianBlur stdDeviation="17"/>
+      <feComposite in2="hardAlpha" operator="out"/><feColorMatrix values="0 0 0 0 0.247 0 0 0 0 0.212 0 0 0 0 0.55 0 0 0 0.12 0"/>
+      <feBlend in2="BackgroundImageFix" result="effect1_dropShadow"/>
+      <feBlend in="SourceGraphic" in2="effect1_dropShadow" result="shape"/>
+    </filter>
+    <filter id="soft" x="191" y="76" width="187" height="187" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="17"/>
+    </filter>
+  </defs>
+  <ellipse cx="281" cy="425" rx="144" ry="15" fill="#DBD8F4" opacity=".47"/>
+  <circle cx="281" cy="169" r="76" fill="#A99EF8" opacity=".24" filter="url(#soft)"/>
+  <g filter="url(#shadow)">
+    <rect x="139" y="74" width="281" height="337" rx="31" fill="url(#card)"/>
+    <rect x="151" y="86" width="257" height="313" rx="23" fill="url(#screen)"/>
+    <path d="M244 88h71" stroke="#D8D5E8" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="331" cy="88" r="3" fill="#D8D5E8"/>
+    <circle cx="279.5" cy="179.5" r="51.5" fill="#fff" stroke="#E4E1F7"/>
+    <circle cx="279.5" cy="179.5" r="39" fill="#F7F6FF"/>
+    <path d="M250 176c17.5-15.3 41.5-15.3 59 0M258.5 185c12.4-10.4 29.1-10.4 41.5 0M267.5 193c7-5.6 17-5.6 24 0" stroke="#7566DE" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="279.5" cy="203" r="3.5" fill="#48B985"/>
+    <text x="279.5" y="258" text-anchor="middle" fill="#2C2B44" font-family="Arial,sans-serif" font-size="18" font-weight="700">A warm welcome</text>
+    <text x="279.5" y="279" text-anchor="middle" fill="#858398" font-family="Arial,sans-serif" font-size="10">Just one little step to get online.</text>
+    <rect x="183" y="301" width="193" height="44" rx="11" fill="url(#wave)"/>
+    <text x="279.5" y="328" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-size="12" font-weight="700">Connect to WiFi</text>
+    <text x="279.5" y="369" text-anchor="middle" fill="#8C8A9F" font-family="Arial,sans-serif" font-size="9">Fast, friendly, connected.</text>
+  </g>
+  <path d="M97 218c-24 20-24 53 0 73M115 230c-15 13-15 36 0 49" stroke="#A8A0EA" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+  <path d="M447 142c24 20 24 53 0 73M429 154c15 13 15 36 0 49" stroke="#92D8B3" stroke-width="3" stroke-linecap="round" opacity=".9"/>
+  <circle cx="109" cy="126" r="5" fill="#BAAFF9"/>
+  <circle cx="443" cy="323" r="6" fill="#A0E2BD"/>
+  <circle cx="410" cy="94" r="3" fill="#C9C4F1"/>
+  <path d="M452 269l5 11 11 5-11 5-5 11-5-11-11-5 11-5 5-11Z" fill="#A59AEF" opacity=".8"/>
+  <path d="M114 325l3 7 7 3-7 3-3 7-3-7-7-3 7-3 3-7Z" fill="#B2E7CA"/>
+</svg>
