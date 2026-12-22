@@ -193,9 +193,13 @@
                         else updateUI();
                     });
                 }
-                var textInputs = Array.from(step.querySelectorAll('input[type="text"], input[type="email"]'));
+                var textInputs = Array.from(step.querySelectorAll('input[type="text"], input[type="email"], textarea'));
                 textInputs.forEach(function (ti) {
                     ti.addEventListener('input', updateUI);
+                });
+                var radios = Array.from(step.querySelectorAll('input[type="radio"]'));
+                radios.forEach(function (rd) {
+                    rd.addEventListener('change', function () { setTimeout(updateUI, 0); });
                 });
             }
             var nextBtn = step.querySelector('[data-step-next]');
