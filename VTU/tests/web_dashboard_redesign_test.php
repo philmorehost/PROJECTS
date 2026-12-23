@@ -148,9 +148,14 @@ foreach ([
     'Identity Services',
     'Recent Transactions',
     'tx-row',
+    'Share Link',
+    'Submit Payment',
     'id="mockPromoModal" data-seq="seq123"',
 ] as $rendered) {
     dcheck(strpos($html, $rendered) !== false, "Rendered HTML includes '$rendered'");
 }
+$sharePos = strpos($html, 'href="ShareFund.php"');
+$submitPos = strpos($html, '<i class="bi bi-cash-stack"></i><span>Submit Payment</span>');
+dcheck($sharePos !== false && $submitPos !== false && $sharePos < $submitPos, 'Submit Payment button is positioned beside Share Link');
 
 echo "$n web Dashboard redesign checks passed\n";

@@ -23,6 +23,8 @@ float_check(strpos($html,'/web/BulkSMS.php')!==false,'legacy label mapped to cur
 float_check(strpos($html,'/web/VirtualCard.php')===false,'policy-disabled service hidden');
 float_check(strpos($html,'does-not-exist')===false,'missing route hidden');
 float_check(strpos($html,'alert(1)')===false,'untrusted database label not rendered');
+float_check(strpos($html,'position:fixed;right:18px;bottom:18px;')!==false,'quick service launcher floats fixed like chat icon');
+float_check(strpos($html,'>Quick services<')===false && strpos($html,'aria-label="Quick services"')!==false && strpos($html,'<svg ')!==false,'quick service launcher is icon-only without visible text');
 float_check(strpos($query,"vendor_id='7' AND status=1")!==false,'query scoped to active tenant entries');
 $rows=[];ob_start();bc_float_services_render();float_check(ob_get_clean()==='','empty configuration hides menu');
 $db_ok=false;ob_start();bc_float_services_render();float_check(ob_get_clean()==='','database error hides rather than fabricates shortcuts');

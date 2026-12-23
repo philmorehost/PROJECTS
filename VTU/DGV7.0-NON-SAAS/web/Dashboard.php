@@ -152,8 +152,8 @@ $bvn_dash_enabled = isServiceEnabled('bvn_verify', $v_id_dash);
 .dgd-account-row span { color:rgba(219,234,254,.82); }
 .dgd-account-row strong { color:#fff; font-weight:800; }
 .dgd-account-div { height:1px; background:rgba(255,255,255,.16); }
-.dgd-hero-actions { position:relative; z-index:1; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-top:22px; }
-.dgd-action { display:flex; align-items:center; justify-content:center; gap:7px; min-height:44px; padding:9px 10px; border-radius:12px; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.24); color:#fff !important; font-size:.73rem; font-weight:700; text-decoration:none; text-align:center; transition:transform .15s ease,background .15s ease; }
+.dgd-hero-actions { position:relative; z-index:1; display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:10px; margin-top:22px; }
+.dgd-action { display:flex; align-items:center; justify-content:center; gap:7px; min-height:44px; padding:9px 10px; border-radius:12px; background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.24); color:#fff !important; font-size:.73rem; font-weight:700; line-height:1.2; text-decoration:none; text-align:center; transition:transform .15s ease,background .15s ease; }
 .dgd-action:hover { background:rgba(255,255,255,.25); transform:translateY(-1px); }
 .dgd-action--primary { background:#fff; border-color:#fff; color:#1d4ed8 !important; box-shadow:0 4px 12px rgba(15,23,42,.12); }
 .dgd-action--primary:hover { background:#eff6ff; }
@@ -351,6 +351,9 @@ $bvn_dash_enabled = isServiceEnabled('bvn_verify', $v_id_dash);
                 <?php endif; ?>
                 <?php if (isServiceEnabled('share_fund')): ?>
                 <a href="ShareFund.php" class="dgd-action"><i class="bi bi-share"></i><span>Share Link</span></a>
+                <?php endif; ?>
+                <?php if (isServiceEnabled('manual_funding')): ?>
+                <a href="SubmitPayment.php" class="dgd-action"><i class="bi bi-cash-stack"></i><span>Submit Payment</span></a>
                 <?php endif; ?>
                 <?php if (isServiceEnabled('crypto_hub')): ?>
                 <a href="CryptoHub.php" class="dgd-action"><i class="bi bi-currency-bitcoin"></i><span>Crypto</span></a>
