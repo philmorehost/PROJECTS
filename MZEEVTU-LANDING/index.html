@@ -485,10 +485,10 @@ animation: none !important;
 --flag-dim-bright: 0.46;
 }
 .bc-festive-stage.bc-festive--christmas.bc-festive-mode--overlay {
---bulb-dim-op: 0.92;
---bulb-dim-bright: 0.34;
---bulb-dim-opacity: 0.94;
---flag-dim-bright: 0.36;
+--bulb-dim-op: 0.96;
+--bulb-dim-bright: 0.95;
+--bulb-dim-opacity: 0.96;
+--flag-dim-bright: 0.94;
 }
 .bc-festive-stage.bc-festive--christmas.dim-ambience {
 --gift-dim: 0.2;
@@ -660,9 +660,12 @@ display: block;
 width: 15px;
 height: 22px;
 border-radius: 50% 50% 45% 45% / 40% 40% 60% 60%;
-border: 1px solid rgba(255, 255, 255, 0.45);
+border: 1px solid rgba(255, 255, 255, 0.72);
 position: relative;
 overflow: hidden;
+box-shadow:
+0 0 10px var(--bulb-glow, rgba(251, 191, 36, 0.9)),
+0 0 22px var(--bulb-glow-soft, rgba(251, 191, 36, 0.55));
 animation: bcxBulbDimBright var(--bulb-dur, 3.6s) ease-in-out infinite;
 animation-delay: var(--bulb-delay, 0s);
 }
@@ -671,7 +674,7 @@ content: '';
 position: absolute;
 inset: 0;
 border-radius: inherit;
-background: rgba(6, 14, 20, 0.65);
+background: rgba(6, 14, 20, 0.24);
 pointer-events: none;
 animation: bcxBulbShade var(--bulb-dur, 3.6s) ease-in-out infinite;
 animation-delay: var(--bulb-delay, 0s);
@@ -943,7 +946,11 @@ border-radius: 9999px;
 position: relative;
 overflow: hidden;
 background: #0c062e;
-border: 1.5px solid rgba(255, 255, 255, 0.72);
+border: 1.5px solid rgba(255, 255, 255, 0.85);
+box-shadow:
+0 0 10px rgba(254, 243, 199, 0.72),
+0 0 22px rgba(251, 191, 36, 0.48),
+0 0 28px rgba(139, 92, 246, 0.36);
 transition: transform 0.35s ease;
 animation: bcxFlagLightDim var(--cycle-dur, 4.2s) ease-in-out infinite;
 animation-delay: var(--cycle-delay, 0s);
@@ -964,7 +971,7 @@ content: '';
 position: absolute;
 inset: 0;
 border-radius: 9999px;
-background: rgba(10, 5, 42, 0.62);
+background: rgba(10, 5, 42, 0.24);
 pointer-events: none;
 z-index: 1;
 animation: bcxFlagShade var(--cycle-dur, 4.2s) ease-in-out infinite;
@@ -1107,6 +1114,9 @@ transform-origin: 180px 34px;
 animation: bcxStarPulse 3.2s ease-in-out infinite;
 }
 .tree-fairy-bulb {
+transform-box: fill-box;
+transform-origin: center;
+filter: drop-shadow(0 0 6px #fef08a);
 animation: bcxTreeLightTwinkle 2.4s ease-in-out infinite;
 }
 .bc-xmas3-mascot {
@@ -1229,20 +1239,23 @@ transform: translateY(-1px);
 }
 @keyframes bcxBulbDimBright {
 0%, 100% {
-opacity: var(--bulb-dim-op, 0.32);
-filter: brightness(var(--bulb-dim-bright, 0.36)) saturate(0.7);
-box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
+opacity: var(--bulb-dim-op, 0.85);
+filter: brightness(var(--bulb-dim-bright, 0.88)) saturate(1.1);
+box-shadow:
+0 0 8px var(--bulb-glow, rgba(251, 191, 36, 0.82)),
+0 0 18px var(--bulb-glow-soft, rgba(251, 191, 36, 0.45));
 }
 50% {
 opacity: 1;
-filter: brightness(1.32) saturate(1.22);
+filter: brightness(1.38) saturate(1.3);
 box-shadow:
-0 0 12px var(--bulb-glow, rgba(251, 191, 36, 0.9)),
-0 0 24px var(--bulb-glow-soft, rgba(251, 191, 36, 0.5));
+0 0 6px #ffffff,
+0 0 16px var(--bulb-glow, rgba(251, 191, 36, 0.98)),
+0 0 32px var(--bulb-glow-soft, rgba(251, 191, 36, 0.72));
 }
 }
 @keyframes bcxBulbShade {
-0%, 100% { opacity: 0.72; }
+0%, 100% { opacity: 0.22; }
 50% { opacity: 0; }
 }
 @keyframes bcxSantaBob {
@@ -1271,23 +1284,26 @@ drop-shadow(0 0 28px rgba(251, 191, 36, 0.65));
 }
 @keyframes bcxFlagLightDim {
 0%, 100% {
-opacity: var(--bulb-dim-opacity, 0.42);
-filter: brightness(var(--flag-dim-bright, 0.36)) saturate(0.68);
-box-shadow: 0 2px 6px rgba(10, 5, 45, 0.55);
-border-color: rgba(255, 255, 255, 0.25);
+opacity: var(--bulb-dim-opacity, 0.85);
+filter: brightness(var(--flag-dim-bright, 0.88)) saturate(1.08);
+box-shadow:
+0 0 8px rgba(254, 243, 199, 0.68),
+0 0 18px rgba(251, 191, 36, 0.42);
+border-color: rgba(255, 255, 255, 0.72);
 }
 45%, 55% {
 opacity: 1;
-filter: brightness(1.24) saturate(1.18);
+filter: brightness(1.32) saturate(1.25);
 box-shadow:
-0 0 14px rgba(254, 243, 199, 0.92),
-0 0 28px rgba(251, 191, 36, 0.6),
-0 0 36px rgba(139, 92, 246, 0.68);
+0 0 8px #ffffff,
+0 0 18px rgba(254, 243, 199, 0.96),
+0 0 34px rgba(251, 191, 36, 0.72),
+0 0 42px rgba(139, 92, 246, 0.68);
 border-color: rgba(255, 255, 255, 0.98);
 }
 }
 @keyframes bcxFlagShade {
-0%, 100% { opacity: 0.85; }
+0%, 100% { opacity: 0.22; }
 45%, 55% { opacity: 0; }
 }
 @keyframes bcxBaubleSwingSlow {
@@ -1444,70 +1460,122 @@ display: none;
 }
 @media (prefers-reduced-motion: reduce) {
 .bc-festive-stage.bc-festive--christmas .bc-xmas1-garland .bulb-unit {
+animation-name: bcxBulbSway !important;
 animation-duration: var(--sway-dur, 4.2s) !important;
+animation-timing-function: ease-in-out !important;
+animation-iteration-count: infinite !important;
+animation-direction: alternate !important;
+animation-play-state: running !important;
+}
+.bc-festive-stage.bc-festive--christmas .bc-xmas1-garland .bulb-lamp {
+animation-name: bcxBulbDimBright !important;
+animation-duration: var(--bulb-dur, 3.6s) !important;
+animation-timing-function: ease-in-out !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
-.bc-festive-stage.bc-festive--christmas .bc-xmas1-garland .bulb-lamp,
 .bc-festive-stage.bc-festive--christmas .bc-xmas1-garland .bulb-lamp::before {
+animation-name: bcxBulbShade !important;
 animation-duration: var(--bulb-dur, 3.6s) !important;
+animation-timing-function: ease-in-out !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
 .bc-festive-stage.bc-festive--christmas .santa-float-bob {
+animation-name: bcxSantaBob !important;
 animation-duration: 5.5s !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
 .bc-festive-stage.bc-festive--christmas .gift-glow-pack {
+animation-name: bcxGiftPackRadiance !important;
 animation-duration: var(--gift-duration, 4.2s) !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
 .bc-festive-stage.bc-festive--christmas .ornament-node {
+animation-name: bcxPendulumSway !important;
 animation-duration: var(--sway-dur, 4.6s) !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
-.bc-festive-stage.bc-festive--christmas .ornament-bulb,
-.bc-festive-stage.bc-festive--christmas .ornament-bulb::before {
+.bc-festive-stage.bc-festive--christmas .ornament-bulb {
+animation-name: bcxFlagLightDim !important;
 animation-duration: var(--cycle-dur, 4.2s) !important;
+animation-timing-function: ease-in-out !important;
+animation-iteration-count: infinite !important;
+animation-play-state: running !important;
+}
+.bc-festive-stage.bc-festive--christmas .ornament-bulb::before {
+animation-name: bcxFlagShade !important;
+animation-duration: var(--cycle-dur, 4.2s) !important;
+animation-timing-function: ease-in-out !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
 .bc-festive-stage.bc-festive--christmas .santa-bauble-swing-1 {
+animation-name: bcxBaubleSwingSlow !important;
 animation-duration: 5.2s !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
 .bc-festive-stage.bc-festive--christmas .santa-bauble-swing-2 {
+animation-name: bcxBaubleSwingAlt !important;
 animation-duration: 6.1s !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
 .bc-festive-stage.bc-festive--christmas .tree-star-glow {
+animation-name: bcxStarPulse !important;
 animation-duration: 3.2s !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
 .bc-festive-stage.bc-festive--christmas .tree-fairy-bulb {
+animation-name: bcxTreeLightTwinkle !important;
 animation-duration: 2.4s !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
 .bc-festive-stage.bc-festive--christmas .animate-mascot {
+animation-name: bcxMascotFloat !important;
 animation-duration: 6s !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
 .bc-festive-stage.bc-festive--new_year .ornament-node {
+animation-name: bcxPendulumSway !important;
 animation-duration: var(--sway-dur, 4.6s) !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
-.bc-festive-stage.bc-festive--new_year .ornament-bulb,
-.bc-festive-stage.bc-festive--new_year .ornament-bulb::before {
+.bc-festive-stage.bc-festive--new_year .ornament-bulb {
+animation-name: bcxFlagLightDim !important;
 animation-duration: var(--cycle-dur, 4.2s) !important;
+animation-timing-function: ease-in-out !important;
+animation-iteration-count: infinite !important;
+animation-play-state: running !important;
+}
+.bc-festive-stage.bc-festive--new_year .ornament-bulb::before {
+animation-name: bcxFlagShade !important;
+animation-duration: var(--cycle-dur, 4.2s) !important;
+animation-timing-function: ease-in-out !important;
+animation-iteration-count: infinite !important;
+animation-play-state: running !important;
+}
+.bc-festive-stage .bc-val-fairy-bulb,
+.bc-festive-stage .bc-val-fairy-bulb-halo {
+animation-name: bcvalFairyTwinkle !important;
+animation-duration: 3.2s !important;
+animation-timing-function: ease-in-out !important;
+animation-iteration-count: infinite !important;
+animation-play-state: running !important;
+}
+.bc-festive-stage .bcfx-d1-bulb,
+.bc-festive-stage .bcfx-d1-bulb-halo {
+animation-name: bcvalFairyTwinkle !important;
+animation-duration: 2.2s !important;
+animation-timing-function: ease-in-out !important;
 animation-iteration-count: infinite !important;
 animation-play-state: running !important;
 }
@@ -2207,7 +2275,14 @@ display: block;
 }
 .bc-val-fairy-bulb {
 animation: bcvalFairyTwinkle 3.2s ease-in-out infinite;
+transform-box: fill-box;
 transform-origin: center;
+}
+.bc-val-fairy-bulb-halo {
+animation: bcvalFairyTwinkle 3.2s ease-in-out infinite;
+transform-box: fill-box;
+transform-origin: center;
+pointer-events: none;
 }
 .bc-val-garland-charm {
 transform-origin: 0 3px;
@@ -3456,8 +3531,8 @@ gap: 12px;
 grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 @keyframes bcvalFairyTwinkle {
-0%, 100% { opacity: 0.45; transform: scale(0.85); }
-50% { opacity: 1; transform: scale(1.22); }
+0%, 100% { opacity: 0.72; transform: scale(0.92); }
+50% { opacity: 1; transform: scale(1.28); }
 }
 @keyframes bcvalCharmSway {
 0%, 100% { transform: rotate(-4deg); }
@@ -4158,13 +4233,28 @@ pointer-events: none;
 z-index: 3;
 transition: opacity 0.3s ease;
 }
+.bc-festive-mode--overlay .bcfx-d1-garland {
+top: 68px;
+}
+.bc-festive-mode--overlay .bcfx-d1-crest-float {
+top: 136px;
+}
 .bcfx-d1-garland-svg {
 width: 100%;
 height: 112px;
 display: block;
+overflow: visible;
 }
 .bcfx-d1-bulb {
+transform-box: fill-box;
+transform-origin: center;
 animation: bcvalFairyTwinkle 2.2s ease-in-out infinite;
+}
+.bcfx-d1-bulb-halo {
+transform-box: fill-box;
+transform-origin: center;
+animation: bcvalFairyTwinkle 2.2s ease-in-out infinite;
+pointer-events: none;
 }
 .bcfx-d1-charms-row {
 position: absolute;
@@ -4680,14 +4770,18 @@ input[readonly]{background:var(--bg2);color:var(--mut)}textarea{resize:vertical;
 .note{font-size:14px;color:var(--mut);background:var(--bg2);border-radius:12px;padding:12px 14px;margin-bottom:16px}
 .rcpt div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:15px}.rcpt span{color:var(--mut)}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:12px;z-index:90;display:none;font-weight:500}
-.get-sheet{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(6,3,20,.52);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);overflow:auto}
+.get-sheet{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(15,23,42,.72);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);overflow:auto}
 .get-sheet[hidden]{display:none!important}
-.get-card{width:100%;max-width:420px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:26px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,.35);text-align:center}
-.get-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;text-align:left}
-.get-head h3{margin:0;font-size:20px}
+.get-card{width:100%;max-width:420px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:26px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,.38);text-align:center}
+.get-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;text-align:left}
+.get-head h3{margin:0;font-size:20px;line-height:1.25}
+.get-ico{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:var(--bg2);font-size:24px;line-height:1;margin:0 auto 12px}
 .get-x{width:38px;height:38px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:22px;line-height:1;display:grid;place-items:center;cursor:pointer;flex:none}
 .get-x:hover{background:var(--bg2)}
-.get-desc{margin:0 0 18px;font-size:14px;color:var(--mut);text-align:left}
+.get-desc{margin:0 0 18px;font-size:14px;line-height:1.55;color:var(--mut);text-align:left}
+.get-card.is-prompt .get-head{justify-content:center;position:relative;text-align:center;padding-inline:34px}
+.get-card.is-prompt .get-x{position:absolute;right:0;top:50%;transform:translateY(-50%)}
+.get-card.is-prompt .get-desc{text-align:center}
 .get-actions{display:flex;flex-direction:column;gap:10px}
 .get-actions .btn{width:100%}
 .get-actions .btn.ghost{box-shadow:inset 0 0 0 1.5px var(--line)}
@@ -4905,34 +4999,77 @@ const APP_URL='https://play.google.com/store/apps/details?id=com.mzeevtu.apprele
 const DOWNLOAD_PAGE_URL='https://app.mzeevtu.com/DownloadApp.php';
 const REGISTER_URL='https://app.mzeevtu.com/web/Register.php';
 const LOGIN_URL='https://app.mzeevtu.com/web/Login.php';
-function closeGetSheet(){const s=$('getSheet');if(s)s.hidden=true}
-function openGetSheet(){
+const APP_PROMPT_KEY='mzeevtu_app_prompt_dismissed';
+let isAutoGetSheet=false;
+function isAppPromptDismissed(){
+ try{
+  if(document.cookie&&document.cookie.split(';').some(c=>c.trim().indexOf('app_prompt_dismissed=1')===0))return true;
+ }catch(e){}
+ try{
+  if(localStorage.getItem(APP_PROMPT_KEY)==='1')return true;
+ }catch(e){}
+ return false;
+}
+function dismissAppPrompt(){
+ try{document.cookie='app_prompt_dismissed=1; path=/; max-age=2592000';}catch(e){}
+ try{localStorage.setItem(APP_PROMPT_KEY,'1');}catch(e){}
+}
+function closeGetSheet(persist){
+ const s=$('getSheet');
+ if(persist||isAutoGetSheet)dismissAppPrompt();
+ isAutoGetSheet=false;
+ if(s)s.hidden=true;
+}
+function openGetSheet(autoPrompt){
  const sheet=$('getSheet'),body=$('getBody');
- if(!sheet||!body){window.open(APP_URL,'_blank','noopener,noreferrer');return}
+ if(!sheet||!body){
+  if(!autoPrompt)window.open(APP_URL,'_blank','noopener,noreferrer');
+  return;
+ }
+ isAutoGetSheet=!!autoPrompt;
+ body.classList.toggle('is-prompt',isAutoGetSheet);
  body.textContent='';
+ if(isAutoGetSheet){
+  const ico=document.createElement('div');ico.className='get-ico';ico.setAttribute('aria-hidden','true');ico.textContent='\uD83D\uDCF1';
+  body.appendChild(ico);
+ }
  const topRow=document.createElement('div');topRow.className='get-head';
- const title=document.createElement('h3');title.id='getTitle';title.textContent='Get the MZEEVTU app';
- const closeBtn=document.createElement('button');closeBtn.type='button';closeBtn.className='get-x';closeBtn.setAttribute('aria-label','Close');closeBtn.textContent='×';closeBtn.onclick=closeGetSheet;
+ const title=document.createElement('h3');title.id='getTitle';
+ title.textContent=isAutoGetSheet?'Get the App for the Best Experience':'Get the MZEEVTU app';
+ const closeBtn=document.createElement('button');closeBtn.type='button';closeBtn.className='get-x';closeBtn.setAttribute('aria-label','Close');closeBtn.textContent='×';
+ closeBtn.onclick=()=>closeGetSheet(isAutoGetSheet);
  topRow.appendChild(title);topRow.appendChild(closeBtn);body.appendChild(topRow);
- const desc=document.createElement('p');desc.className='get-desc';desc.textContent='Download the official mobile app or continue directly in your browser.';body.appendChild(desc);
+ const desc=document.createElement('p');desc.className='get-desc';
+ desc.textContent=isAutoGetSheet
+  ?'Use our mobile app for faster transactions, instant alerts and exclusive offers — or stay on the website.'
+  :'Download the official mobile app for faster transactions and instant alerts — or continue on the website.';
+ body.appendChild(desc);
  const actions=document.createElement('div');actions.className='get-actions';
- [['btn',APP_URL,'Download App',true],['btn ghost',DOWNLOAD_PAGE_URL,'App download page & details',false],['btn ghost',REGISTER_URL,'Create free web account',false],['btn ghost',LOGIN_URL,'Log in to web',false]].forEach(cfg=>{
+ const links=isAutoGetSheet
+  ?[['btn',APP_URL,'Download App',true],['btn ghost',DOWNLOAD_PAGE_URL,'App download page & details',false]]
+  :[['btn',APP_URL,'Download App',true],['btn ghost',DOWNLOAD_PAGE_URL,'App download page & details',false],['btn ghost',REGISTER_URL,'Create free web account',false],['btn ghost',LOGIN_URL,'Log in to web',false]];
+ links.forEach(cfg=>{
   const a=document.createElement('a');a.className=cfg[0];a.href=cfg[1];a.textContent=cfg[2];
   if(cfg[3]){a.target='_blank';a.rel='noopener noreferrer'}
   actions.appendChild(a);
  });
+ const stayBtn=document.createElement('button');
+ stayBtn.type='button';stayBtn.id='appPromptStay';stayBtn.className='btn ghost';stayBtn.textContent='Stay on Website';
+ stayBtn.onclick=()=>closeGetSheet(true);
+ actions.appendChild(stayBtn);
  body.appendChild(actions);
  $('top').classList.remove('open');
  sheet.hidden=false;
- closeBtn.focus();
+ try{closeBtn.focus({preventScroll:true})}catch(e){closeBtn.focus()}
 }
 document.addEventListener('click',e=>{
  const trg=e.target.closest('[data-open-get]');
- if(trg){e.preventDefault();openGetSheet();return}
+ if(trg){e.preventDefault();openGetSheet(false);return}
  const sheet=$('getSheet');
- if(sheet&&!sheet.hidden&&e.target===sheet)closeGetSheet();
+ if(sheet&&!sheet.hidden&&e.target===sheet)closeGetSheet(isAutoGetSheet);
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeGetSheet()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeGetSheet(isAutoGetSheet)});
+if(!isAppPromptDismissed())openGetSheet(true);
 }
 </script>
 <script id="bc-festive-engine">
@@ -5257,13 +5394,13 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeGetSheet()});
     var bulbs = '';
     for (var i = 0; i < pts.length; i++) {
       var bp = pts[i];
-      bulbs += '<g transform="translate('+bp.x+', '+bp.y+')"><circle class="bc-val-fairy-bulb" cx="0" cy="0" r="4.5" fill="'+bp.c+'" filter="url(#'+uid+'Glow)" style="animation-delay:'+bp.d+'"/><circle cx="0" cy="0" r="1.8" fill="#ffffff" opacity="0.9"/>';
+      bulbs += '<g transform="translate('+bp.x+', '+bp.y+')"><circle class="bc-val-fairy-bulb-halo" cx="0" cy="0" r="11" fill="'+bp.c+'" opacity="0.52" style="animation-delay:'+bp.d+'"/><circle class="bc-val-fairy-bulb" cx="0" cy="0" r="5" fill="'+bp.c+'" filter="url(#'+uid+'Glow)" style="animation-delay:'+bp.d+'"/><circle cx="0" cy="0" r="2" fill="#ffffff" opacity="0.95"/>';
       if (bp.h) {
         bulbs += '<g class="bc-val-garland-charm" style="animation-delay:'+bp.d+'"><line x1="0" y1="3" x2="0" y2="16" stroke="rgba(255,228,230,0.48)" stroke-width="1.2"/><path d="M0,16 C-4,12 -11,14 -11,20 C-11,26 -3,31 0,34 C3,31 11,26 11,20 C11,14 4,12 0,16 Z" fill="url(#'+uid+(bp.t==='ruby'?'Ruby':'Rose')+')" stroke="rgba(255,255,255,0.45)" stroke-width="0.9" filter="url(#'+uid+'Glow)"/><ellipse cx="-3.5" cy="18" rx="2.2" ry="1.2" fill="rgba(255,255,255,0.55)" transform="rotate(-25 -3.5 18)"/></g>';
       }
       bulbs += '</g>';
     }
-    return '<div class="bc-val-garland" aria-hidden="true"><svg class="bc-val-garland-svg" viewBox="0 0 1440 120" preserveAspectRatio="none"><defs><filter id="'+uid+'Glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3.5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter><linearGradient id="'+uid+'Ruby" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#fda4af"/><stop offset="45%" stop-color="#e11d48"/><stop offset="100%" stop-color="#881337"/></linearGradient><linearGradient id="'+uid+'Rose" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#fef3c7"/><stop offset="45%" stop-color="#fda4af"/><stop offset="100%" stop-color="#be123c"/></linearGradient></defs><path d="M-20,6 Q180,88 360,26 T720,44 T1080,26 T1460,52" fill="none" stroke="rgba(253,164,175,0.42)" stroke-width="2"/><path d="M-20,16 Q160,64 380,46 T760,66 T1140,42 T1460,62" fill="none" stroke="rgba(252,211,77,0.3)" stroke-width="1.5"/>'+bulbs+'</svg></div>';
+    return '<div class="bc-val-garland" aria-hidden="true"><svg class="bc-val-garland-svg" viewBox="0 0 1440 120" preserveAspectRatio="none"><defs><filter id="'+uid+'Glow" x="-120%" y="-120%" width="340%" height="340%"><feGaussianBlur stdDeviation="4.5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter><linearGradient id="'+uid+'Ruby" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#fda4af"/><stop offset="45%" stop-color="#e11d48"/><stop offset="100%" stop-color="#881337"/></linearGradient><linearGradient id="'+uid+'Rose" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#fef3c7"/><stop offset="45%" stop-color="#fda4af"/><stop offset="100%" stop-color="#be123c"/></linearGradient></defs><path d="M-20,6 Q180,88 360,26 T720,44 T1080,26 T1460,52" fill="none" stroke="rgba(253,164,175,0.42)" stroke-width="2"/><path d="M-20,16 Q160,64 380,46 T760,66 T1140,42 T1460,62" fill="none" stroke="rgba(252,211,77,0.3)" stroke-width="1.5"/>'+bulbs+'</svg></div>';
   }
 
   function renderValBalloons(uid, extra){
@@ -5371,13 +5508,13 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeGetSheet()});
       var pts = [70,165,260,355,450,545,640,735,830,925,1020,1115,1210,1305,1390];
       var bulbs = pts.map(function(px, idx){
         var col = gc[idx % gc.length], py = (idx % 2 === 0) ? 54 : 66, dl = ((idx % 5)*0.32).toFixed(2)+'s';
-        return '<g transform="translate('+px+', '+py+')"><circle class="bcfx-d1-bulb" cx="0" cy="0" r="4.5" fill="'+esc(col)+'" style="animation-delay:'+dl+'"/><circle cx="0" cy="0" r="1.8" fill="#ffffff" opacity=".9"/></g>';
+        return '<g transform="translate('+px+', '+py+')"><circle class="bcfx-d1-bulb-halo" cx="0" cy="0" r="11" fill="'+esc(col)+'" opacity="0.55" style="animation-delay:'+dl+'"/><circle class="bcfx-d1-bulb" cx="0" cy="0" r="5" fill="'+esc(col)+'" filter="url(#'+uid+'BulbGlow)" style="animation-delay:'+dl+'"/><circle cx="0" cy="0" r="2" fill="#ffffff" opacity="0.96"/></g>';
       }).join('');
       var charms = '';
       for (i = 0; i < 8; i++) {
         charms += '<span class="bcfx-d1-charm" style="animation-delay:'+(i*0.28).toFixed(2)+'s">'+charmSvg(d1.charm, gc[i % gc.length], uid+'c'+i)+'</span>';
       }
-      return '<div class="bcfx-d1-garland" aria-hidden="true"><svg class="bcfx-d1-garland-svg" viewBox="0 0 1440 120" preserveAspectRatio="none"><path d="M-20,6 Q180,86 360,26 T720,44 T1080,26 T1460,52" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="2"/><path d="M-20,16 Q160,64 380,46 T760,66 T1140,42 T1460,62" fill="none" stroke="rgba(251,191,36,0.34)" stroke-width="1.5"/>'+bulbs+'</svg><div class="bcfx-d1-charms-row">'+charms+'</div></div>' +
+      return '<div class="bcfx-d1-garland" aria-hidden="true"><svg class="bcfx-d1-garland-svg" viewBox="0 0 1440 120" preserveAspectRatio="none"><defs><filter id="'+uid+'BulbGlow" x="-120%" y="-120%" width="340%" height="340%"><feGaussianBlur stdDeviation="4.5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><path d="M-20,6 Q180,86 360,26 T720,44 T1080,26 T1460,52" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="2"/><path d="M-20,16 Q160,64 380,46 T760,66 T1140,42 T1460,62" fill="none" stroke="rgba(251,191,36,0.34)" stroke-width="1.5"/>'+bulbs+'</svg><div class="bcfx-d1-charms-row">'+charms+'</div></div>' +
         '<div class="bcfx-d1-crest-float bcfx-d1-crest-float--left" aria-hidden="true">'+artSvg(slug, 'crest', uid+'L')+'</div>' +
         '<div class="bcfx-d1-crest-float bcfx-d1-crest-float--right" aria-hidden="true">'+artSvg(slug, 'crest', uid+'R')+'</div>' +
         '<div class="bcfx-d1-ambient-glow" aria-hidden="true"></div>' +
