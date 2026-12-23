@@ -30,13 +30,14 @@ The workflow rebuilds the version codes already defined in each app's Gradle fil
 Play permanently consumes a version code once it is uploaded, so every new build needs a fresh one
 in `app/build.gradle`. Highest codes already consumed and the current builds:
 The Play Console histories supplied for the rebuild show DG7's highest listed code is 22 and
-MZEEVTU's is 28. Current builds are incremented beyond both those histories and the prior local builds.
+MZEEVTU's is 28. These source versions are also above the prior local release candidates
+(DG7 29, JIKABIZ 23, MZEEVTU 35).
 
-| App | Current build | Next code to use |
+| App | Current source version | Next code to use |
 | --- | --- | --- |
-| DG7 | `1.0.27` / `versionCode 28` | 29 |
-| JIKABIZ | `1.0.21` / `versionCode 22` | 23 |
-| MZEEVTU | `1.0.33` / `versionCode 34` | 35 |
+| DG7 | `1.0.29` / `versionCode 30` | 31 |
+| JIKABIZ | `1.0.23` / `versionCode 24` | 25 |
+| MZEEVTU | `1.0.35` / `versionCode 36` | 37 |
 
 ## Self-updating (weekly Play in-app updates)
 
