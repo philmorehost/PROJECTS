@@ -40,9 +40,9 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
-        # Kept in step with MZEEVTU-Android (versionName 1.0.35 / versionCode 36).
-        MARKETING_VERSION: "1.0.35"
-        CURRENT_PROJECT_VERSION: "36"
+        # Kept in step with MZEEVTU-Android (versionName 1.0.36 / versionCode 37).
+        MARKETING_VERSION: "1.0.36"
+        CURRENT_PROJECT_VERSION: "37"
         CODE_SIGN_STYLE: Automatic
         ENABLE_USER_SCRIPT_SANDBOXING: YES
         # No speech/AVFoundation use in this app, but the photo/camera keys are required by the KYC

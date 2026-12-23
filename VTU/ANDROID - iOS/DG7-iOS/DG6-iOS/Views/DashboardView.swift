@@ -69,7 +69,7 @@ struct DashboardView: View {
                                 ) {
                                     ForEach(enabledHomeTiles) { item in
                                         NavigationLink(destination: item.destination) {
-                                            tile(item.title, item.icon)
+                                            tile(item.title, item.icon, item.id)
                                         }
                                     }
                                 }
@@ -297,9 +297,35 @@ struct DashboardView: View {
     private func quick(_ title: String, _ icon: String) -> some View {
         VStack(spacing: 8) { Image(systemName: icon).font(.title2).frame(width: 52, height: 52).background(brandTheme.primary).clipShape(Circle()); Text(title).font(.caption).multilineTextAlignment(.center) }
     }
-    private func tile(_ title: String, _ icon: String) -> some View {
-        VStack(spacing: 10) { Image(systemName: icon).font(.title2).foregroundColor(orange); Text(title).font(.system(size: 11, weight: .medium)).foregroundColor(brandTheme.onSurface).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75).padding(.horizontal, 6) }
-            .frame(maxWidth: .infinity).frame(height: 106).background(brandTheme.surface).cornerRadius(20)
+    private func serviceIconColor(_ id: String) -> Color {
+        switch id {
+        case "crypto": return Color(red: 0.97, green: 0.58, blue: 0.10)
+        case "cards_group", "cards", "giftcards", "vcard": return Color(red: 0.49, green: 0.23, blue: 0.93)
+        case "finpay": return Color(red: 0.05, green: 0.65, blue: 0.91)
+        case "airtime_group", "airtime": return Color(red: 1.00, green: 0.42, blue: 0.21)
+        case "intl_airtime": return Color(red: 0.01, green: 0.52, blue: 0.78)
+        case "data": return Color(red: 0.26, green: 0.38, blue: 0.93)
+        case "utility_group": return Color(red: 0.96, green: 0.62, blue: 0.04)
+        case "electric": return Color(red: 0.97, green: 0.72, blue: 0.19)
+        case "cable": return Color(red: 0.15, green: 0.87, blue: 0.51)
+        case "exam": return Color(red: 0.99, green: 0.36, blue: 0.40)
+        case "betting": return Color(red: 0.90, green: 0.22, blue: 0.21)
+        case "vtu", "sms": return Color(red: 0.09, green: 0.64, blue: 0.29)
+        case "international": return Color(red: 0.08, green: 0.72, blue: 0.65)
+        case "tuition": return Color(red: 0.93, green: 0.28, blue: 0.60)
+        case "esim": return Color(red: 0.66, green: 0.33, blue: 0.97)
+        case "pos": return Color(red: 0.02, green: 0.71, blue: 0.83)
+        case "manual_fund", "fund": return Color(red: 0.06, green: 0.73, blue: 0.51)
+        default: return brandTheme.primary
+        }
+    }
+    private func tile(_ title: String, _ icon: String, _ id: String) -> some View {
+        let color = serviceIconColor(id)
+        return VStack(spacing: 8) {
+            Image(systemName: icon).font(.title2).foregroundColor(color).frame(width: 46, height: 46).background(color.opacity(0.15)).clipShape(Circle())
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundColor(brandTheme.onSurface).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75).padding(.horizontal, 6)
+        }
+        .frame(maxWidth: .infinity).frame(height: 106).background(brandTheme.surface).cornerRadius(20)
     }
     private func shortcut(_ title: String, _ icon: String, _ slug: String) -> some View {
         Button { open(slug) } label: { tile(title, icon) }

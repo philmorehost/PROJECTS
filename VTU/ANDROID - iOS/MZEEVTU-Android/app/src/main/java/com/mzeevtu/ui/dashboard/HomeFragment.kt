@@ -59,7 +59,31 @@ class HomeFragment : Fragment() {
     private fun text(value: String, size: Float = 15f, color: Int = Color.WHITE) = TextView(requireContext()).apply {
         tag = "brand:text=" + if(color==Color.WHITE) "on_primary" else "on_surface"; text = value; textSize = size; setTextColor(color); setPadding(dp(8), dp(8), dp(8), dp(8))
     }
-    private fun action(label: String, glyph: String, callback: () -> Unit) = LinearLayout(requireContext()).apply {
+    private fun serviceIconColor(slug: String): Int = when (slug) {
+        "crypto" -> Color.parseColor("#F7931A")
+        "cards_group", "cards", "giftcards", "vcard" -> Color.parseColor("#7C3AED")
+        "finpay" -> Color.parseColor("#0EA5E9")
+        "airtime_group", "airtime" -> Color.parseColor("#FF6B35")
+        "intl_airtime" -> Color.parseColor("#0284C7")
+        "data" -> Color.parseColor("#4361EE")
+        "utility_group" -> Color.parseColor("#F59E0B")
+        "electric" -> Color.parseColor("#F7B731")
+        "cable" -> Color.parseColor("#26DE81")
+        "exam" -> Color.parseColor("#FC5C65")
+        "betting" -> Color.parseColor("#E53935")
+        "vtu", "sms" -> Color.parseColor("#16A34A")
+        "international" -> Color.parseColor("#14B8A6")
+        "tuition" -> Color.parseColor("#EC4899")
+        "esim" -> Color.parseColor("#A855F7")
+        "pos" -> Color.parseColor("#06B6D4")
+        "manual_fund", "fund" -> Color.parseColor("#10B981")
+        else -> orange
+    }
+    private fun serviceIconBackground(slug: String): Int {
+        val c = serviceIconColor(slug)
+        return Color.argb(40, Color.red(c), Color.green(c), Color.blue(c))
+    }
+    private fun action(label: String, glyph: String, iconColor: Int? = null, callback: () -> Unit) = LinearLayout(requireContext()).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         minimumHeight = dp(80)
@@ -68,7 +92,13 @@ class HomeFragment : Fragment() {
             gravity = Gravity.CENTER
             textAlignment = View.TEXT_ALIGNMENT_CENTER
             setPadding(0, 0, 0, 0)
-            background = rounded(orange, 32)
+            if (iconColor != null) {
+                setTextColor(iconColor)
+                background = rounded(Color.argb(40, Color.red(iconColor), Color.green(iconColor), Color.blue(iconColor)), 32)
+                tag = "service:icon"
+            } else {
+                background = rounded(orange, 32)
+            }
             contentDescription = label
         }
         addView(icon, LinearLayout.LayoutParams(dp(54), dp(54)))
@@ -340,7 +370,7 @@ class HomeFragment : Fragment() {
                     setPadding(0, 0, 0, if (rIdx < rows.lastIndex) dp(8) else 0)
                 }
                 rowItems.forEach { (title, icon, slug) ->
-                    val tile = action(title, icon) {
+                    val tile = action(title, icon, serviceIconColor(slug)) {
                         when (slug) {
                             "airtime_group" -> servicesForSlugs("Airtime", listOf("airtime", "intl_airtime"))
                             "utility_group" -> servicesForSlugs("Utility", listOf("cable", "electric", "exam", "betting"))
@@ -355,7 +385,7 @@ class HomeFragment : Fragment() {
                     }
                     for (i in 0 until tile.childCount) {
                         val child = tile.getChildAt(i)
-                        if (child is TextView) child.tag = "brand:text=on_surface"
+                        if (child is TextView && child.tag != "service:icon") child.tag = "brand:text=on_surface"
                         if (child is ViewGroup) for (k in 0 until child.childCount) child.getChildAt(k).tag = "brand:text=primary_text"
                     }
                     rowView.addView(tile, LinearLayout.LayoutParams(0, dp(112), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
@@ -409,7 +439,6 @@ class HomeFragment : Fragment() {
         }
         val surfaceColor = com.mzeevtu.util.BrandTheme.color(requireContext(), "surface")
         val onSurfaceColor = com.mzeevtu.util.BrandTheme.color(requireContext(), "on_surface")
-        val onPrimaryColor = com.mzeevtu.util.BrandTheme.onPrimary(requireContext())
         val container = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(10), dp(16), dp(10))
@@ -429,8 +458,8 @@ class HomeFragment : Fragment() {
                     text = glyph
                     textSize = 20f
                     gravity = Gravity.CENTER
-                    setTextColor(onPrimaryColor)
-                    background = rounded(orange, 14)
+                    setTextColor(serviceIconColor(slug))
+                    background = rounded(serviceIconBackground(slug), 14)
                 }
                 addView(badge, LinearLayout.LayoutParams(dp(42), dp(42)))
                 addView(TextView(requireContext()).apply {

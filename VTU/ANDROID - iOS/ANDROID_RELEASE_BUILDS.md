@@ -35,9 +35,9 @@ MZEEVTU's is 28. These source versions are also above the prior local release ca
 
 | App | Current source version | Next code to use |
 | --- | --- | --- |
-| DG7 | `1.0.29` / `versionCode 30` | 31 |
-| JIKABIZ | `1.0.23` / `versionCode 24` | 25 |
-| MZEEVTU | `1.0.35` / `versionCode 36` | 37 |
+| DG7 | `1.0.30` / `versionCode 31` | 32 |
+| JIKABIZ | `1.0.24` / `versionCode 25` | 26 |
+| MZEEVTU | `1.0.36` / `versionCode 37` | 38 |
 
 ## Self-updating (weekly Play in-app updates)
 
