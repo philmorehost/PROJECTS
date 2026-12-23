@@ -65,6 +65,22 @@ function bc_gateway_api_cards($db,$actor) {
             <span class="badge <?php echo $ready?'bg-success bg-opacity-10 text-success':'bg-secondary bg-opacity-10 text-secondary'; ?> rounded-pill px-3 py-2"><?php echo $ready?'Saved':'Not Saved'; ?></span>
         </div>
         <?php if (function_exists('bc_adm_render_api_info_box')) bc_adm_render_api_info_box('klasha-gateway'); ?>
+        <?php
+            $klasha_host = (string)($GLOBALS['web_http_host'] ?? '');
+            if ($klasha_host === '' && !empty($_SERVER['HTTP_HOST'])) {
+                $klasha_scheme = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') ? 'https' : 'http';
+                $klasha_host = $klasha_scheme . '://' . $_SERVER['HTTP_HOST'];
+            }
+            $klasha_webhook_url = $klasha_host !== '' ? rtrim($klasha_host, '/') . '/users-klasha.php' : '/users-klasha.php';
+        ?>
+        <div class="mb-3 p-3 rounded-3 border bg-light">
+            <label class="form-label small fw-bold mb-1" for="klashaWebhookUrl">Klasha Webhook URL</label>
+            <div class="input-group input-group-sm">
+                <input id="klashaWebhookUrl" type="text" class="form-control bg-white font-monospace" value="<?php echo htmlspecialchars($klasha_webhook_url,ENT_QUOTES,'UTF-8'); ?>" readonly>
+                <button type="button" class="btn btn-outline-primary fw-bold" onclick="var inp=document.getElementById('klashaWebhookUrl');if(inp){navigator.clipboard.writeText(inp.value).then(()=>{this.textContent='Copied';setTimeout(()=>{this.textContent='Copy';},1800);}).catch(()=>{inp.select();});}">Copy</button>
+            </div>
+            <div class="small text-muted mt-1">Webhook endpoint is live at <code>/users-klasha.php</code> (fails closed until a Klasha webhook signature header is configured; collections are verified via Transaction Status API).</div>
+        </div>
         <p><?php echo $ready?'Encrypted configuration saved.':'No encrypted configuration saved.'; ?> Blank fields retain the previously saved values. Account Password / Token is never sent back to this form.</p>
         <p>Saving configuration does not enable withdrawals or bypass compliance, Service Control or financial holds. Crypto staging and live activation remain paused.</p>
         <?php if(!$access): ?><p>Purchase <?php echo $label; ?> access in <a href="#fintech-api-access">Fintech API Access</a> before saving keys.</p><?php else: ?>

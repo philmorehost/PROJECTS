@@ -250,6 +250,8 @@ if (!function_exists('bc_klasha_summarize_http')) {
     function bc_klasha_summarize_http(array $response) {
         $body = (string)($response['body'] ?? '');
         $plain = trim(preg_replace('/\s+/', ' ', strip_tags($body)));
+        $preview = $plain !== '' ? $plain : trim(preg_replace('/\s+/', ' ', $body));
+        $preview = (string)preg_replace('/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/', '[REDACTED_JWT]', $preview);
         $json = is_array($response['json'] ?? null) ? $response['json'] : null;
         return [
             'ok' => !empty($response['ok']),
@@ -260,7 +262,7 @@ if (!function_exists('bc_klasha_summarize_http')) {
             'json_keys' => $json !== null ? array_keys($json) : null,
             'json_message' => $json !== null ? ($json['message'] ?? $json['error'] ?? $json['status'] ?? null) : null,
             'body_len' => strlen($body),
-            'body_preview' => $plain !== '' ? substr($plain, 0, 500) : substr(trim(preg_replace('/\s+/', ' ', $body)), 0, 500),
+            'body_preview' => substr($preview, 0, 1500),
         ];
     }
 }
@@ -581,7 +583,17 @@ if (!function_exists('bc_klasha_verify')) {
         }
         if (!$payload) { $empty['reason'] = 'field_mapping_not_configured'; return $empty; }
 
-        $response = bc_klasha_request($vendor_id, 'verify', 'POST', $payload);
+        $creds = bc_fintech_provider_credentials($vendor_id, 'klasha');
+        $raw_secret = trim((string)($creds['secret_key'] ?? ''));
+        $secret_token = stripos($raw_secret, 'Bearer ') === 0 ? trim(substr($raw_secret, 7)) : $raw_secret;
+        $login_email = trim((string)($creds['login_email'] ?? ''));
+        if ($login_email === '' && function_exists('getVendorOption')) {
+            $login_email = trim((string)getVendorOption($vendor_id, 'klasha_login_email', ''));
+        }
+        $use_jwt_auth = ($login_email !== '' || strpos($secret_token, 'eyJ') === 0 || !empty($GLOBALS['bc_klasha_bearer_tokens'][$vendor_id]));
+        $response = $use_jwt_auth
+            ? bc_klasha_api_request($vendor_id, 'verify', 'POST', $payload, null)
+            : bc_klasha_request($vendor_id, 'verify', 'POST', $payload);
         if (empty($response['ok'])) {
             $empty['reason'] = (string)($response['reason'] ?: 'verify_failed');
             return $empty;
