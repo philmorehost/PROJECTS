@@ -33,6 +33,7 @@ struct DashboardView: View {
         return decoded
     }()
     @State private var servicesLoaded = UserDefaults.standard.bool(forKey: "cached_mobile_services_loaded")
+    @State private var manualFundingEnabled: Bool? = UserDefaults.standard.object(forKey: "cached_manual_funding_enabled") as? Bool
     @State private var selectedCurrency = "NGN"
     @State private var balanceVisible = true
     @State private var profileBalance: Double = UserDefaults.standard.double(forKey: "cached_ngn_balance")
@@ -267,6 +268,9 @@ struct DashboardView: View {
         if hasService("pos") {
             items.append(HomeShortcutTile(id: "pos", title: "POS Device", icon: "creditcard.and.123", destination: AnyView(PosRequestView())))
         }
+        if (manualFundingEnabled ?? hasService("fund")) {
+            items.append(HomeShortcutTile(id: "manual_fund", title: "Submit Payment", icon: "banknote", destination: AnyView(FundWalletView(initialTab: 2))))
+        }
         return items
     }
     private func parseBalance(_ raw: Any?) -> Double? {
@@ -291,11 +295,11 @@ struct DashboardView: View {
         return "\(selectedCurrency) \(fmt.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value))"
     }
     private func quick(_ title: String, _ icon: String) -> some View {
-        VStack(spacing: 8) { Image(systemName: icon).font(.title2).frame(width: 52, height: 52).background(brandTheme.primary).clipShape(Circle()); Text(title).font(.caption) }
+        VStack(spacing: 8) { Image(systemName: icon).font(.title2).frame(width: 52, height: 52).background(brandTheme.primary).clipShape(Circle()); Text(title).font(.caption).multilineTextAlignment(.center) }
     }
     private func tile(_ title: String, _ icon: String) -> some View {
-        VStack(spacing: 14) { Image(systemName: icon).font(.title2).foregroundColor(orange); Text(title).font(.system(size: 11, weight: .medium)).foregroundColor(brandTheme.onSurface).lineLimit(1).minimumScaleFactor(0.7) }
-            .frame(maxWidth: .infinity).frame(height: 102).background(brandTheme.surface).cornerRadius(20)
+        VStack(spacing: 10) { Image(systemName: icon).font(.title2).foregroundColor(orange); Text(title).font(.system(size: 11, weight: .medium)).foregroundColor(brandTheme.onSurface).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75).padding(.horizontal, 6) }
+            .frame(maxWidth: .infinity).frame(height: 106).background(brandTheme.surface).cornerRadius(20)
     }
     private func shortcut(_ title: String, _ icon: String, _ slug: String) -> some View {
         Button { open(slug) } label: { tile(title, icon) }
@@ -493,6 +497,10 @@ struct DashboardView: View {
                 }
                 UserDefaults.standard.set(true, forKey: "cached_mobile_services_loaded")
                 UserDefaults.standard.set(services.map { $0.id }, forKey: "cached_mobile_service_slugs")
+                if let mf = body["manual_funding_enabled"] as? Bool {
+                    manualFundingEnabled = mf
+                    UserDefaults.standard.set(mf, forKey: "cached_manual_funding_enabled")
+                }
                 if !wallets.contains(where: { $0.code == selectedCurrency }) { selectedCurrency = wallets.first?.code ?? "NGN" }
                 if let rawPromo = body["promo_ad"] as? [String: Any], let parsedAd = PromoAdData.from(rawPromo) {
                     let sig = "\((AppNetworkService.shared.apiKey ?? "").suffix(8)):\(parsedAd.mode):\(parsedAd.mode == "single" ? "\(parsedAd.id)_\(parsedAd.updatedAt)" : "active")"
