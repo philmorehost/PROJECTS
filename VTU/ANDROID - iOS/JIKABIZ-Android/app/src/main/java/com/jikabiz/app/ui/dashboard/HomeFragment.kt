@@ -60,10 +60,27 @@ class HomeFragment : Fragment() {
         tag = "brand:text=" + if(color==Color.WHITE) "on_primary" else "on_surface"; text = value; textSize = size; setTextColor(color); setPadding(dp(8), dp(8), dp(8), dp(8))
     }
     private fun action(label: String, glyph: String, callback: () -> Unit) = LinearLayout(requireContext()).apply {
-        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; minimumHeight = dp(80)
-        val icon = text(glyph, 26f).apply { gravity = Gravity.CENTER; background = rounded(orange, 32); contentDescription = label }
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        minimumHeight = dp(80)
+        setPadding(dp(4), dp(8), dp(4), dp(8))
+        val icon = text(glyph, 26f).apply {
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            setPadding(0, 0, 0, 0)
+            background = rounded(orange, 32)
+            contentDescription = label
+        }
         addView(icon, LinearLayout.LayoutParams(dp(54), dp(54)))
-        addView(text(label, 12f)); isClickable = true; isFocusable = true; setOnClickListener { callback() }
+        val labelView = text(label, 12f).apply {
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(4), dp(6), dp(4), dp(2))
+        }
+        addView(labelView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        isClickable = true; isFocusable = true; setOnClickListener { callback() }
     }
     override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         prefs = PreferenceManager(requireContext())
@@ -178,6 +195,7 @@ class HomeFragment : Fragment() {
                     cachedSlugs = services.mapNotNull { it["id"] }.toSet()
                     directoryLoaded = true
                     prefs.saveMobileDirectorySlugs(cachedSlugs)
+                    (body["manual_funding_enabled"] as? Boolean)?.let { prefs.saveManualFundingEnabled(it) }
                     (activity as? com.jikabiz.app.ui.MainActivity)?.applyMobileServiceVisibility(cachedSlugs, true)
                     if (view != null) renderServiceShortcuts()
                     if(wallets.none { it.first==selected })selected=wallets.firstOrNull()?.first ?: "NGN"
@@ -306,6 +324,9 @@ class HomeFragment : Fragment() {
             if ("tuition" in slugs) enabledTiles.add(Triple("Tuition", "★", "tuition"))
             if ("esim" in slugs) enabledTiles.add(Triple("eSIM", "◈", "esim"))
             if ("pos" in slugs) enabledTiles.add(Triple("POS Device", "▣", "pos"))
+            val manualFundingOn = prefs.isManualFundingEnabled()
+                ?: if (prefs.hasSiteServiceFlag("manual_funding")) prefs.isSiteServiceEnabled("manual_funding") else ("fund" in slugs)
+            if (manualFundingOn) enabledTiles.add(Triple("Submit Payment", "₦", "manual_fund"))
         }
 
         if (enabledTiles.isEmpty()) {
@@ -325,6 +346,7 @@ class HomeFragment : Fragment() {
                             "utility_group" -> servicesForSlugs("Utility", listOf("cable", "electric", "exam", "betting"))
                             "vtu" -> services("VTU")
                             "cards_group" -> services("Cards")
+                            "manual_fund" -> findNavController().safeNavigate(R.id.nav_fund_wallet, Bundle().apply { putInt("initial_tab", 2) })
                             else -> openService(slug)
                         }
                     }.apply {
@@ -336,7 +358,10 @@ class HomeFragment : Fragment() {
                         if (child is TextView) child.tag = "brand:text=on_surface"
                         if (child is ViewGroup) for (k in 0 until child.childCount) child.getChildAt(k).tag = "brand:text=primary_text"
                     }
-                    rowView.addView(tile, LinearLayout.LayoutParams(0, dp(108), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+                    rowView.addView(tile, LinearLayout.LayoutParams(0, dp(112), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+                }
+                for (spacer in rowItems.size until 4) {
+                    rowView.addView(Space(requireContext()), LinearLayout.LayoutParams(0, dp(112), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
                 }
                 shortcutsContainer.addView(rowView)
             }

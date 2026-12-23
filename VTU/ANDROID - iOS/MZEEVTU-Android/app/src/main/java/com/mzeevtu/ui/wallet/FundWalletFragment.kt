@@ -43,6 +43,11 @@ class FundWalletFragment : Fragment(R.layout.fragment_fund_wallet) {
                 else -> "Manual"
             }
         }.attach()
+
+        val initialTab = arguments?.getInt("initial_tab", 0) ?: 0
+        if (initialTab in 0 until adapter.itemCount) {
+            binding.viewPager.setCurrentItem(initialTab, false)
+        }
     }
 
     override fun onDestroyView() { super.onDestroyView(); _binding = null }

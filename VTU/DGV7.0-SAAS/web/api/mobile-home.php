@@ -77,4 +77,5 @@ if (!function_exists('isServiceEnabled') || isServiceEnabled('vtu_coins', $vid))
         $spend_milestone_payload = bc_loyalty_get_user_spend_progress($connection_server, $vid, (string)$u['username']);
     }
 }
-echo json_encode(array('status'=>'success','name'=>$u['firstname'],'wallets'=>$wallets,'services'=>$directory,'promo_ad'=>$promo_payload,'spend_milestone'=>$spend_milestone_payload,'updated_at'=>gmdate('c')));
+$manual_funding_enabled = !function_exists('isServiceEnabled') || isServiceEnabled('manual_funding', $vid);
+echo json_encode(array('status'=>'success','name'=>$u['firstname'],'wallets'=>$wallets,'services'=>$directory,'manual_funding_enabled'=>$manual_funding_enabled,'promo_ad'=>$promo_payload,'spend_milestone'=>$spend_milestone_payload,'updated_at'=>gmdate('c')));

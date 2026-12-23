@@ -129,6 +129,17 @@ class PreferenceManager(context: Context) {
     fun hasMobileDirectoryLoaded(): Boolean =
         prefs.getBoolean("mobile_directory_loaded", false)
 
+    fun saveManualFundingEnabled(enabled: Boolean) =
+        prefs.edit()
+            .putBoolean("mobile_manual_funding_enabled", enabled)
+            .putBoolean("mobile_manual_funding_loaded", true)
+            .apply()
+
+    fun isManualFundingEnabled(): Boolean? =
+        if (prefs.getBoolean("mobile_manual_funding_loaded", false)) {
+            prefs.getBoolean("mobile_manual_funding_enabled", false)
+        } else null
+
     fun isWalletFeatureEnabled(slug: String): Boolean {
         val scKey = when (slug) {
             "cards" -> "virtual_card"
