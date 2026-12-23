@@ -48,9 +48,12 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         if(!empty($api_id) && is_numeric($api_id)){
             if(!empty($apikey)){
             	if(is_numeric($apistatus) && in_array($apistatus, array("0", "1"))){
-            		$select_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id' && api_type='sme-data'");
+                    $select_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id' && api_type='sme-data'");
                 	if(mysqli_num_rows($select_api_lists) == 1){
+                    	$api_row = mysqli_fetch_assoc($select_api_lists);
+                    	$prev_api_status = (int)($api_row['status'] ?? 1);
                     	mysqli_query($connection_server, "UPDATE sas_apis SET api_key='$apikey', status='$apistatus' WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id' && api_type='sme-data'");
+                    	bc_pricing_notify_api_status_change($connection_server, (int)$get_logged_admin_details["id"], 'sme-data', (string)($api_row['api_base_url'] ?? ''), $prev_api_status, (int)$apistatus);
                     	//APIkey Updated Successfully
                     	$json_response_array = array("desc" => "APIkey Updated Successfully");
                     	$json_response_encode = json_encode($json_response_array,true);
@@ -96,12 +99,16 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $api_q = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='$vid' AND api_type='sme-data'");
         $api_ids = [];
         while($r = mysqli_fetch_assoc($api_q)) $api_ids[] = $r['id'];
+        $cleared_any = false;
 
         if(!empty($api_ids)){
             $api_list = implode(',', $api_ids);
             mysqli_query($connection_server, "DELETE FROM sas_smart_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
             mysqli_query($connection_server, "DELETE FROM sas_agent_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
             mysqli_query($connection_server, "DELETE FROM sas_api_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
             $_SESSION["product_purchase_response"] = "All SME Data plans cleared successfully.";
         } else {
             // Also try clearing by product_id if api_id is empty (fallback)
@@ -111,11 +118,17 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 if($row = mysqli_fetch_assoc($pq)) {
                     $pid = $row['id'];
                     mysqli_query($connection_server, "DELETE FROM sas_smart_parameter_values WHERE vendor_id='$vid' AND product_id='$pid' AND (val_1 LIKE '%mb%' OR val_1 LIKE '%gb%')");
+                    if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
                     mysqli_query($connection_server, "DELETE FROM sas_agent_parameter_values WHERE vendor_id='$vid' AND product_id='$pid' AND (val_1 LIKE '%mb%' OR val_1 LIKE '%gb%')");
+                    if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
                     mysqli_query($connection_server, "DELETE FROM sas_api_parameter_values WHERE vendor_id='$vid' AND product_id='$pid' AND (val_1 LIKE '%mb%' OR val_1 LIKE '%gb%')");
+                    if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
                 }
             }
             $_SESSION["product_purchase_response"] = "SME Data plans cleared from pricing table.";
+        }
+        if ($cleared_any) {
+            bc_pricing_notify_deleted($connection_server, (int)$vid, 'sme-data', 'SME Data (All Plans)');
         }
         header("Location: SmeData.php");
         exit();

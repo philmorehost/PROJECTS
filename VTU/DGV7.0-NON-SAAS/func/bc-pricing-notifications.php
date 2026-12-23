@@ -61,6 +61,8 @@ if (!function_exists('bc_pricing_notify_service_meta')) {
             'virtual-card' => ['label' => 'Virtual Card', 'web_path' => '/web/VirtualCard.php'],
             'esim' => ['label' => 'Travel eSIM', 'web_path' => '/web/ESIM.php'],
             'travel_esim' => ['label' => 'Travel eSIM', 'web_path' => '/web/ESIM.php'],
+            'crypto_hub' => ['label' => 'Crypto Hub', 'web_path' => '/web/CryptoHub.php'],
+            'crypto' => ['label' => 'Crypto Hub', 'web_path' => '/web/CryptoHub.php'],
         ];
         if (isset($map[$k])) {
             return $map[$k];
@@ -220,9 +222,11 @@ if (!function_exists('bc_pricing_snapshot_params')) {
                 $aid = (int)$r['api_id'];
                 $pid = (int)$r['product_id'];
                 $v1 = trim((string)($r['val_1'] ?? ''));
-                $key = $tier_label . '|' . $aid . '|' . $pid . ($mode === 'discount_pct' ? '' : '|' . $v1);
+                $base_key = $aid . '|' . $pid . ($mode === 'discount_pct' ? '' : '|' . $v1);
+                $key = $tier_label . '|' . $base_key;
                 $pname = $prod_names[$pid] ?? ('Product #' . $pid);
                 if ($mode === 'discount_pct') {
+                    $item_label = $pname;
                     $label = $pname . ' (' . $tier_label . ')';
                     $num = (float)$v1;
                 } else {
@@ -232,11 +236,14 @@ if (!function_exists('bc_pricing_snapshot_params')) {
                     if ($mode === 'unit_price' && strtolower($v1) === 'standard_sms') {
                         $desc = 'Per SMS';
                     }
-                    $label = trim($pname . ' ' . $desc . ($v3 !== '' && is_numeric($v3) ? ' (' . $v3 . ' Days)' : '')) . ' (' . $tier_label . ')';
+                    $item_label = trim($pname . ' ' . $desc . ($v3 !== '' && is_numeric($v3) ? ' (' . $v3 . ' Days)' : ''));
+                    $label = $item_label . ' (' . $tier_label . ')';
                     $num = (float)($r['val_2'] ?? 0);
                 }
                 $snap[$key] = [
                     'tier' => $tier_label,
+                    'base_key' => $base_key,
+                    'item_label' => $item_label,
                     'label' => $label,
                     'value' => round($num, 4),
                     'status' => (int)($r['status'] ?? 1),
@@ -259,42 +266,97 @@ if (!function_exists('bc_pricing_diff_and_notify')) {
         array $extra_changes = []
     ): int {
         $after_snap = bc_pricing_snapshot_params($connection_server, $vendor_id, $api_ids, $product_ids, $mode);
-        $changes = $extra_changes;
+        $changes = [];
+        $seen_changes = [];
+        $append_change = static function (array $ch) use (&$changes, &$seen_changes): void {
+            $dedup_key = (string)($ch['label'] ?? '') . '|' . (string)($ch['old'] ?? '') . '|' . (string)($ch['new'] ?? '');
+            if (isset($seen_changes[$dedup_key])) {
+                return;
+            }
+            $seen_changes[$dedup_key] = true;
+            $changes[] = $ch;
+        };
+        foreach ($extra_changes as $ech) {
+            if (is_array($ech)) {
+                $append_change($ech);
+            }
+        }
+
+        $enabled_items = [];
+        $disabled_items = [];
 
         foreach ($after_snap as $key => $now) {
             if (isset($before_snap[$key])) {
                 $prev = $before_snap[$key];
                 if (abs($now['value'] - $prev['value']) >= 0.005) {
                     if ($mode === 'discount_pct') {
-                        $changes[] = [
+                        $append_change([
                             'label' => $now['label'],
                             'old' => bc_pricing_fmt_pct($prev['value']),
                             'new' => bc_pricing_fmt_pct($now['value']),
                             'favorable' => ($now['value'] > $prev['value']),
-                        ];
+                        ]);
                     } else {
-                        $changes[] = [
+                        $append_change([
                             'label' => $now['label'],
                             'old' => bc_pricing_fmt_ngn($prev['value']),
                             'new' => bc_pricing_fmt_ngn($now['value']),
                             'favorable' => ($now['value'] < $prev['value']),
-                        ];
+                        ]);
                     }
                 }
-            } else {
-                // Newly added/installed plan
-                $changes[] = [
+                if ((int)($prev['status'] ?? 1) !== (int)($now['status'] ?? 1)) {
+                    $bkey = (string)($now['base_key'] ?? $key);
+                    $ilabel = trim((string)($now['item_label'] ?? $now['label']));
+                    if ((int)$now['status'] === 1) {
+                        if (!isset($enabled_items[$bkey])) {
+                            $enabled_items[$bkey] = $ilabel;
+                        }
+                    } else {
+                        if (!isset($disabled_items[$bkey])) {
+                            $disabled_items[$bkey] = $ilabel;
+                        }
+                    }
+                }
+            } elseif ((int)($now['status'] ?? 1) === 1) {
+                // Newly added/installed active plan
+                $append_change([
                     'label' => $now['label'],
                     'old' => 'New Plan',
                     'new' => ($mode === 'discount_pct') ? bc_pricing_fmt_pct($now['value']) : bc_pricing_fmt_ngn($now['value']),
                     'favorable' => true,
-                ];
+                ]);
             }
         }
 
-        if (empty($changes)) {
+        $notified = 0;
+        if (!empty($changes)) {
+            $notified += bc_pricing_notify_changes($connection_server, $vendor_id, $service_key, $changes);
+        }
+        $meta = bc_pricing_notify_service_meta($service_key);
+        if (!empty($enabled_items)) {
+            $vals = array_values(array_unique(array_values($enabled_items)));
+            $lbl = count($vals) === 1 ? ($meta['label'] . ' — ' . $vals[0]) : ($meta['label'] . ' (' . count($vals) . ' plan(s))');
+            $notified += bc_pricing_notify_status($connection_server, $vendor_id, $service_key, $lbl, true);
+        }
+        if (!empty($disabled_items)) {
+            $vals = array_values(array_unique(array_values($disabled_items)));
+            $lbl = count($vals) === 1 ? ($meta['label'] . ' — ' . $vals[0]) : ($meta['label'] . ' (' . count($vals) . ' plan(s))');
+            $notified += bc_pricing_notify_status($connection_server, $vendor_id, $service_key, $lbl, false);
+        }
+        return $notified;
+    }
+}
+
+if (!function_exists('bc_pricing_notify_api_status_change')) {
+    function bc_pricing_notify_api_status_change($connection_server, int $vendor_id, string $service_key, string $api_base_url, int $prev_status, int $new_status): int
+    {
+        if ($prev_status === $new_status) {
             return 0;
         }
-        return bc_pricing_notify_changes($connection_server, $vendor_id, $service_key, $changes);
+        $meta = bc_pricing_notify_service_meta($service_key);
+        $host = strtoupper(trim($api_base_url));
+        $item_lbl = $host !== '' ? ($meta['label'] . ' (' . $host . ')') : $meta['label'];
+        return bc_pricing_notify_status($connection_server, $vendor_id, $service_key, $item_lbl, ($new_status === 1));
     }
 }

@@ -1,0 +1,83 @@
+.installer-nav { min-height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.installer-brand { justify-self: auto; max-width: 70%; }
+.installer-brand .brand-name { max-width: min(45vw, 340px); }
+.installer-label { padding: 8px 11px; border: 1px solid var(--line); border-radius: 20px; color: #77758e; font-size: 10px; font-weight: 700; }
+.installer-shell { max-width: 800px; padding-block: 51px 76px; }
+.installer-heading { max-width: 620px; margin: 0 auto 29px; text-align: center; }
+.installer-heading h1 { margin: 14px 0 11px; font: 800 clamp(34px, 6vw, 48px)/1.14 var(--font-display); letter-spacing: -2.5px; }
+.installer-heading > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.75; }
+.installer-progress { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 22px; padding: 0; list-style: none; }
+.installer-progress li { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 10px 8px; border-bottom: 2px solid #e8e7ef; color: #a1a0ae; }
+.installer-progress li.is-current { border-color: var(--purple); color: var(--ink); }
+.installer-progress li.is-complete { border-color: #79cba0; color: #5b9c78; }
+.progress-number { width: 23px; height: 23px; display: grid; flex: 0 0 23px; place-items: center; border-radius: 50%; background: #f0eff5; font-size: 10px; font-weight: 800; }
+.is-current .progress-number { color: #fff; background: var(--purple); }
+.is-complete .progress-number { color: #fff; background: #55b581; }
+.progress-name { overflow: hidden; font-size: 9px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.installer-alert { margin-bottom: 16px; padding: 13px 15px; border: 1px solid #ece2b2; border-radius: 9px; color: #71612b; background: #fffbed; font-size: 12px; line-height: 1.65; }
+.installer-alert p { margin: 0; }
+.installer-alert p + p { margin-top: 5px; }
+.installer-alert-error { border-color: #f0d0d0; color: #923e3e; background: #fff6f6; }
+.installer-card { padding: 30px 34px; border: 1px solid #e8e8f0; border-radius: 17px; background: #fff; box-shadow: 0 12px 38px rgba(34,31,76,.045); }
+.stage-heading { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 24px; }
+.stage-index { width: 34px; height: 34px; display: grid; flex: 0 0 34px; place-items: center; border-radius: 11px; color: #5d52c1; background: #eeecff; font-size: 11px; font-weight: 800; }
+.stage-heading h2, .completion-copy h2 { margin: 0 0 7px; font: 800 22px/1.2 var(--font-display); letter-spacing: -.7px; }
+.stage-heading p, .completion-copy p { margin: 0; color: #858496; font-size: 11px; line-height: 1.7; }
+.requirements { margin-bottom: 25px; padding: 17px 18px; border: 1px solid #efeff4; border-radius: 11px; background: #fbfbfd; }
+.requirements h3 { margin: 0 0 12px; font-size: 11px; font-weight: 800; }
+.requirements ul { display: grid; grid-template-columns: 1fr 1fr; gap: 11px 20px; margin: 0; padding: 0; list-style: none; }
+.requirements li { display: flex; min-width: 0; align-items: flex-start; gap: 8px; }
+.requirements li > span:first-child { width: 17px; height: 17px; display: grid; flex: 0 0 17px; place-items: center; border-radius: 50%; font-size: 9px; font-weight: 800; }
+.requirement-ok > span:first-child { color: #18764d; background: #e2f6ec; }
+.requirement-failed > span:first-child { color: #a54040; background: #ffebeb; }
+.requirements strong, .requirements small { display: block; }
+.requirements strong { font-size: 10px; }
+.requirements small { padding-top: 3px; color: #8d8c9c; font-size: 9px; line-height: 1.45; }
+.installer-form { display: grid; gap: 9px; }
+.installer-form label { margin-top: 5px; color: #4a495f; font-size: 10px; font-weight: 750; }
+.installer-form input { width: 100%; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid #dfdeea; border-radius: 8px; outline: none; color: var(--ink); background: #fff; font-size: 12px; transition: border-color .2s ease, box-shadow .2s ease; }
+.installer-form input:focus { border-color: #887bea; box-shadow: 0 0 0 3px rgba(106,90,224,.13); }
+.installer-form input:disabled { color: #9998a7; background: #f5f5f8; cursor: not-allowed; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 14px; }
+.form-grid > div { display: grid; gap: 9px; min-width: 0; }
+.form-hint { margin: 2px 0 5px; color: #888798; font-size: 10px; line-height: 1.65; }
+.installer-submit { width: 100%; min-height: 47px; margin-top: 5px; font-size: 11px; }
+.installer-submit:disabled { cursor: not-allowed; }
+.license-links { display: flex; flex-wrap: wrap; gap: 15px; margin-top: 17px; }
+.license-links a { color: #5e53c8; font-size: 10px; font-weight: 700; }
+.license-links a:hover { text-decoration: underline; }
+.installer-footnote { max-width: 600px; margin: 18px auto 0; color: #9998a7; font-size: 9px; line-height: 1.6; text-align: center; }
+.completion-mark { width: 55px; height: 55px; display: grid; place-items: center; margin: 0 auto 18px; border-radius: 50%; color: #18764d; background: #e1f6eb; font-size: 25px; font-weight: 800; }
+.completion-copy { max-width: 570px; margin: 0 auto 23px; text-align: center; }
+.completion-copy h2 { margin-bottom: 9px; }
+.completion-copy p { font-size: 12px; }
+.completion-steps { display: grid; gap: 13px; margin: 0 0 22px; padding: 18px; border: 1px solid #efeff4; border-radius: 11px; background: #fbfbfd; list-style: none; }
+.completion-steps li { display: flex; align-items: flex-start; gap: 11px; }
+.completion-steps li > span { width: 22px; height: 22px; display: grid; flex: 0 0 22px; place-items: center; border-radius: 50%; color: #5d52c1; background: #eeecff; font-size: 9px; font-weight: 800; }
+.completion-steps strong, .completion-steps small { display: block; }
+.completion-steps strong { font-size: 10px; }
+.completion-steps small { padding-top: 4px; color: #858496; font-size: 9px; line-height: 1.6; }
+.completion-steps code { padding: 2px 4px; border-radius: 3px; color: #5546ca; background: #eeecff; font-size: 9px; }
+
+@media (max-width: 600px) {
+    .installer-nav { min-height: 68px; }
+    .installer-brand { gap: 7px; }
+    .installer-brand img { width: 31px; height: 31px; }
+    .installer-brand .brand-name { max-width: 43vw; font-size: clamp(13px, 4vw, 18px); }
+    .installer-label { padding: 7px 9px; font-size: 9px; }
+    .installer-shell { padding-block: 37px 54px; }
+    .installer-heading { margin-bottom: 22px; }
+    .installer-heading h1 { letter-spacing: -1.7px; }
+    .installer-heading > p { font-size: 11px; }
+    .installer-progress { gap: 4px; margin-bottom: 15px; }
+    .installer-progress li { flex-direction: column; align-items: flex-start; gap: 5px; padding: 8px 3px; }
+    .progress-number { width: 21px; height: 21px; flex-basis: 21px; }
+    .progress-name { max-width: 100%; font-size: 8px; }
+    .installer-card { padding: 22px 18px; border-radius: 13px; }
+    .stage-heading { gap: 10px; margin-bottom: 19px; }
+    .stage-heading h2, .completion-copy h2 { font-size: 19px; }
+    .requirements { padding: 14px; }
+    .requirements ul { grid-template-columns: 1fr; gap: 10px; }
+    .form-grid { grid-template-columns: 1fr; }
+    .license-links { gap: 10px 14px; }
+}

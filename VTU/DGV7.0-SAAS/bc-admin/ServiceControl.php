@@ -258,7 +258,7 @@ if (isset($_POST['toggle_service'])) {
             'airtime', 'intl_airtime', 'cable', 'electric', 'betting', 'exam', 'bulk_sms',
             'data_card', 'print_data', 'print_airtime', 'print_cable', 'print_electric',
             'print_exam', 'print_betting', 'recharge_card',
-            'virtual_card', 'gift_card', 'esim', 'nin_card', 'bvn_verify'
+            'virtual_card', 'gift_card', 'esim', 'nin_card', 'bvn_verify', 'crypto_hub'
         ];
         if (in_array($service_name, $notifiable_services, true) && $prev_status !== $status) {
             bc_pricing_notify_status($connection_server, $vid, $service_name, '', ($status === 1));

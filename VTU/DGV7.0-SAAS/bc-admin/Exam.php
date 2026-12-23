@@ -3,6 +3,44 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-admin-config.php");
     include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
+
+    if(isset($_GET["action"]) && isset($_GET["product_id"]) && isset($_GET["api_id"])){
+        $action = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["action"])));
+        $product_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["product_id"])));
+        $api_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["api_id"])));
+        $val_1_raw = trim(strip_tags((string)($_GET["val_1"] ?? "")));
+        $val_1 = mysqli_real_escape_string($connection_server, $val_1_raw);
+        $val_filter = ($val_1_raw !== "") ? " && val_1='$val_1'" : "";
+        $pricing_tables = ['sas_smart_parameter_values', 'sas_agent_parameter_values', 'sas_api_parameter_values'];
+        $vid = (int)$get_logged_admin_details["id"];
+        $info_q = @mysqli_query($connection_server, "SELECT s.val_4, p.product_name FROM sas_smart_parameter_values s LEFT JOIN sas_products p ON p.id=s.product_id WHERE s.vendor_id='$vid' AND s.product_id='$product_id' AND s.api_id='$api_id'" . ($val_1_raw !== "" ? " AND s.val_1='$val_1'" : "") . " LIMIT 1");
+        $info_r = $info_q ? mysqli_fetch_assoc($info_q) : null;
+        $pname_lbl = strtoupper(trim((string)($info_r['product_name'] ?? '')));
+        $pkg_lbl = trim((string)($info_r['val_4'] ?? ''));
+        if ($pkg_lbl === '' && $val_1_raw !== '') $pkg_lbl = strtoupper(str_replace(['_', '-'], ' ', $val_1_raw));
+        $item_lbl = 'Exam Pins — ' . trim($pname_lbl . ' ' . $pkg_lbl);
+
+        if($action == "enable" || $action == "disable"){
+            $new_status = ($action == "enable") ? 1 : 0;
+            foreach($pricing_tables as $table){
+                mysqli_query($connection_server, "UPDATE $table SET status='$new_status' WHERE vendor_id='$vid' && product_id='$product_id' && api_id='$api_id'$val_filter");
+            }
+            bc_pricing_notify_status($connection_server, $vid, 'exam', $item_lbl, ($new_status === 1));
+            $_SESSION["product_purchase_response"] = "Package status updated successfully.";
+
+        } elseif($action == "delete"){
+            foreach($pricing_tables as $table){
+                mysqli_query($connection_server, "DELETE FROM $table WHERE vendor_id='$vid' && product_id='$product_id' && api_id='$api_id'$val_filter");
+            }
+            bc_pricing_notify_deleted($connection_server, $vid, 'exam', $item_lbl);
+            $_SESSION["product_purchase_response"] = "Package deleted successfully.";
+
+        } else {
+            $_SESSION["product_purchase_response"] = "Invalid action.";
+        }
+        header("Location: Exam.php");
+        exit();
+    }
         
     if(isset($_POST["update-key"])){
         $api_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["api-id"])));
@@ -14,7 +52,10 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 if(is_numeric($apistatus) && in_array($apistatus, array("0", "1"))){
                     $select_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id' && api_type='exam'");
                     if(mysqli_num_rows($select_api_lists) == 1){
+                        $api_row = mysqli_fetch_assoc($select_api_lists);
+                        $prev_api_status = (int)($api_row['status'] ?? 1);
                         mysqli_query($connection_server, "UPDATE sas_apis SET api_key='$apikey', status='$apistatus' WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id' && api_type='exam'");
+                        bc_pricing_notify_api_status_change($connection_server, (int)$get_logged_admin_details["id"], 'exam', (string)($api_row['api_base_url'] ?? ''), $prev_api_status, (int)$apistatus);
                         //APIkey Updated Successfully
                         $json_response_array = array("desc" => "APIkey Updated Successfully");
                         $json_response_encode = json_encode($json_response_array,true);
@@ -55,9 +96,16 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
         if(!empty($api_ids)){
             $api_list = implode(',', $api_ids);
+            $cleared_any = false;
             mysqli_query($connection_server, "DELETE FROM sas_smart_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
             mysqli_query($connection_server, "DELETE FROM sas_agent_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
             mysqli_query($connection_server, "DELETE FROM sas_api_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
+            if ($cleared_any) {
+                bc_pricing_notify_deleted($connection_server, (int)$vid, 'exam', 'Exam Pins (All Plans)');
+            }
             $_SESSION["product_purchase_response"] = "All Exam plans cleared successfully.";
         } else {
             $_SESSION["product_purchase_response"] = "No Exam API configured to clear plans for.";
@@ -81,12 +129,12 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
 
     if(isset($_POST["update-price"])){
-        $api_id_array = $_POST["api-id"];
-        $product_id_array = $_POST["product-id"];
-        $product_code_1_array = $_POST["product-code-1"];
-        $product_name_array = $_POST["product-name"];
-        $smart_price_array = $_POST["smart-price"];
-        $api_price_array = $_POST["api-price"];
+        $api_id_array = (array)($_POST["api-id"] ?? []);
+        $product_id_array = (array)($_POST["product-id"] ?? []);
+        $product_code_1_array = (array)($_POST["product-code-1"] ?? []);
+        $product_name_array = (array)($_POST["product-name"] ?? []);
+        $smart_price_array = (array)($_POST["smart-price"] ?? []);
+        $api_price_array = (array)($_POST["api-price"] ?? []);
         $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
         if(count($api_id_array) == count($product_id_array)){
             $vid = (int)$get_logged_admin_details["id"];
@@ -488,7 +536,7 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                         <table class="table table-hover align-middle mb-0">
                             <thead class="bg-light">
                             <tr>
-                                <th>Package Name</th><th>Personal (₦)</th><th>Business (₦)</th><th class="text-end">Actions</th>
+                                <th>Package Name</th><th>Personal (₦)</th><th>Business (₦)</th><th>Status</th><th class="text-end">Actions</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -505,6 +553,9 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
 
                                         if(mysqli_num_rows($product_smart_table) > 0){
                                             while(($product_smart_details = mysqli_fetch_assoc($product_smart_table)) && ($product_agent_details = mysqli_fetch_assoc($product_agent_table)) && ($product_api_details = mysqli_fetch_assoc($product_api_table))){
+                                                $status_badge = ($product_smart_details['status'] == 1) ? '<span class="text-success small fw-bold">Active</span>' : '<span class="text-muted small fw-bold">Hidden</span>';
+                                                $action_link = ($product_smart_details['status'] == 1) ? 'disable' : 'enable';
+                                                $action_btn_class = ($product_smart_details['status'] == 1) ? 'text-warning' : 'text-primary';
                                                 $package_display_name = !empty($product_smart_details["val_4"]) ? $product_smart_details["val_4"] : strtoupper(str_replace(["_","-"]," ",$product_smart_details["val_1"]));
                                                 echo '
                                                 <tr>
@@ -518,8 +569,10 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                                                     </td>
                                                     <td><input id="'.strtolower($products).'_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).'_smart_level" name="smart-price[]" type="number" step="any" value="'.$product_smart_details["val_2"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
                                                     <td><input id="'.strtolower($products).'_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).'_api_level" name="api-price[]" type="number" step="any" value="'.$product_api_details["val_2"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
+                                                    <td>'.$status_badge.'</td>
                                                     <td class="text-end pe-3">
-                                                        <a href="Exam.php?action=delete&product_id='.$product_smart_details["product_id"].'&api_id='.$product_smart_details["api_id"].'" class="btn btn-sm btn-light border text-danger" onclick="return confirm(\'Delete this package?\')"><i class="bi bi-trash"></i></a>
+                                                        <a href="Exam.php?action='.$action_link.'&product_id='.$product_smart_details["product_id"].'&val_1='.urlencode($product_smart_details["val_1"]).'&api_id='.$product_smart_details["api_id"].'" class="btn btn-sm btn-light border '.$action_btn_class.'" title="'.ucfirst($action_link).'"><i class="bi bi-power"></i></a>
+                                                        <a href="Exam.php?action=delete&product_id='.$product_smart_details["product_id"].'&val_1='.urlencode($product_smart_details["val_1"]).'&api_id='.$product_smart_details["api_id"].'" class="btn btn-sm btn-light border text-danger" onclick="return confirm(\'Delete this package?\')"><i class="bi bi-trash"></i></a>
                                                     </td>
                                                 </tr>';
                                                 $csv_price_level_array[] = strtolower($products).'_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).",".$product_smart_details["val_2"].",".$product_api_details["val_2"];

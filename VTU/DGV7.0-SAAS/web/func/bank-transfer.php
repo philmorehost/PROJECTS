@@ -31,6 +31,7 @@ if ((int)($action_function ?? 0) !== 3 && getenv('BC_PAYOUT_WORKER_ENABLED') !==
     }
 }
 require_once __DIR__ . '/../../func/bc-payout-execution.php';
+require_once __DIR__ . '/../../func/bc-withdrawal-eligibility.php';
 
 $purchase_method = strtoupper($purchase_method);
 $purchase_method_array = array("API", "WEB", "APP");
@@ -128,6 +129,18 @@ if (in_array($purchase_method, $purchase_method_array)) {
         }
 
         if ($action_function == 1) { // Initiate Transfer
+            // Enforce User Transaction Eligibility Thresholds (Volume + Transaction Count)
+            $withdrawal_elig = bc_withdrawal_get_user_eligibility($connection_server, (int)$vid, (string)($get_logged_user_details['username'] ?? ''));
+            if (empty($withdrawal_elig['eligible'])) {
+                $json_response_encode = json_encode([
+                    "status" => "failed",
+                    "code" => "WITHDRAWAL_ELIGIBILITY_UNMET",
+                    "desc" => bc_withdrawal_ineligible_message($withdrawal_elig),
+                    "eligibility" => $withdrawal_elig,
+                ]);
+                return;
+            }
+
             // Enforce Amount Limits
             if ($amount < $min_with) {
                 $json_response_encode = json_encode(["status" => "failed", "desc" => "Minimum withdrawal amount is ₦" . number_format($min_with, 2)]);

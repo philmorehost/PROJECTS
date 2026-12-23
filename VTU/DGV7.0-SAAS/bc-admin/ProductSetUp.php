@@ -24,19 +24,25 @@ foreach ($products_array as $product_name) {
 
 if (isset($_POST["install-all-product"])) {
     $all_product_status = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["all-product-status"])));
+    $target_status = (is_numeric($all_product_status) && in_array($all_product_status, array("0", "1"))) ? $all_product_status : "1";
+    $any_status_changed = false;
     foreach ($products_array as $product_name) {
-        if (is_numeric($all_product_status) && in_array($all_product_status, array("0", "1"))) {
-            $product_status = $all_product_status;
-        } else {
-            $product_status = 1;
-        }
+        $product_status = $target_status;
 
         $select_product_lists = mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_name='$product_name'");
         if (mysqli_num_rows($select_product_lists) == 0) {
             mysqli_query($connection_server, "INSERT INTO sas_products (vendor_id, product_name, status) VALUES ('" . $get_logged_admin_details["id"] . "', '$product_name', '$product_status')");
+            $any_status_changed = true;
         } else {
+            $pr_old = mysqli_fetch_assoc($select_product_lists);
+            if ((string)($pr_old['status'] ?? '') !== (string)$product_status) {
+                $any_status_changed = true;
+            }
             mysqli_query($connection_server, "UPDATE sas_products SET status='$product_status' WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_name='$product_name'");
         }
+    }
+    if ($any_status_changed) {
+        bc_pricing_notify_status($connection_server, (int)$get_logged_admin_details["id"], 'all', 'All Catalog Products', ($target_status === '1'));
     }
     //All Product Installed Successfully
     $json_response_array = array("desc" => "All Product Installed Successfully");

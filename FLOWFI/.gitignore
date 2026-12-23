@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+*.log
+.flowfi-env-*
+*.swp
+.DS_Store
+Thumbs.db

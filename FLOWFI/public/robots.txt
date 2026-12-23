@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /install/
+Disallow: /api/
+Disallow: /payment.php
+Disallow: /redeem.php
+
+# FlowFi guest portal robots.txt

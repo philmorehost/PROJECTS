@@ -52,6 +52,7 @@ if (session_status() === PHP_SESSION_ACTIVE) {
 }
 
 include_once(__DIR__ . "/../func/bc-intl-airtime.php");
+include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 
 if (!isset($get_logged_admin_details) || empty($get_logged_admin_details['id'])) {
     $__ga_emit(['ok' => false, 'auth_expired' => true, 'error' => 'Admin session expired.'], 401);
@@ -157,6 +158,9 @@ if ($action === 'cancel_install_job') {
 
 if ($action === 'uninstall_catalog') {
     $ok = bc_intl_airtime_clear_installed_catalog($connection_server, $vid, $provider);
+    if ($ok) {
+        bc_pricing_notify_status($connection_server, (int)$vid, 'intl_airtime', 'Global Airtime (' . strtoupper($provider) . ' Catalog)', false);
+    }
     $__ga_emit(['ok' => $ok, 'provider' => $provider]);
 }
 

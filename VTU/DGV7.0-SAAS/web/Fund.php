@@ -60,12 +60,26 @@ if (bc_fund_amount($prefill) !== null) {
     $model['amount'] = $prefill;
 }
 
+if (($_GET['next'] ?? '') === 'BusinessUpgrade.php') {
+    $_SESSION['bc_fund_next'] = 'BusinessUpgrade.php';
+} elseif (isset($_GET['clear_next'])) {
+    unset($_SESSION['bc_fund_next']);
+}
+$model['next'] = (($_SESSION['bc_fund_next'] ?? '') === 'BusinessUpgrade.php') ? 'BusinessUpgrade.php' : '';
+
 if ($method === 'GET' && !empty($_GET['verify_gateway'])) {
     $vgw = strtolower(trim((string)$_GET['verify_gateway']));
     $vref = (string)($_GET['reference'] ?? ($_GET['trxref'] ?? ($_GET['tx_ref'] ?? ($_GET['paymentReference'] ?? ''))));
     if ($vref !== '') {
         $settle = bc_pg_verify_and_settle($connection_server, $vendor_id, $username, $vgw, $vref, $_GET);
         if (!empty($settle['ok'])) {
+            unset($_SESSION['total_funding_cache']);
+            if ($model['next'] === 'BusinessUpgrade.php') {
+                unset($_SESSION['bc_fund_next']);
+                $_SESSION['product_purchase_response'] = ($settle['message'] ?? 'Your wallet has been funded successfully.') . ' Continuing to Business Upgrade...';
+                header('Location: /web/BusinessUpgrade.php');
+                exit();
+            }
             $model['success'] = $settle['message'] ?? 'Your wallet has been funded successfully.';
         } else {
             $model['error'] = $settle['message'] ?? 'Payment could not be confirmed yet.';

@@ -50,7 +50,10 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 if(is_numeric($apistatus) && in_array($apistatus, array("0", "1"))){
                     $select_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id' && api_type='dd-data'");
                     if(mysqli_num_rows($select_api_lists) == 1){
+                        $api_row = mysqli_fetch_assoc($select_api_lists);
+                        $prev_api_status = (int)($api_row['status'] ?? 1);
                         mysqli_query($connection_server, "UPDATE sas_apis SET api_key='$apikey', status='$apistatus' WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id' && api_type='dd-data'");
+                        bc_pricing_notify_api_status_change($connection_server, (int)$get_logged_admin_details["id"], 'dd-data', (string)($api_row['api_base_url'] ?? ''), $prev_api_status, (int)$apistatus);
                         //APIkey Updated Successfully
                         $json_response_array = array("desc" => "APIkey Updated Successfully");
                         $json_response_encode = json_encode($json_response_array,true);
@@ -103,10 +106,17 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
         if(!empty($api_ids)){
             $api_list = implode(',', $api_ids);
+            $cleared_any = false;
             mysqli_query($connection_server, "DELETE FROM sas_smart_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
             mysqli_query($connection_server, "DELETE FROM sas_agent_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
             mysqli_query($connection_server, "DELETE FROM sas_api_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            if (mysqli_affected_rows($connection_server) > 0) $cleared_any = true;
             @mysqli_query($connection_server, "DELETE FROM sas_settings WHERE vendor_id='$vid' AND (setting_name LIKE 'dd_discount_smart_%' OR setting_name LIKE 'dd_discount_api_%')");
+            if ($cleared_any) {
+                bc_pricing_notify_deleted($connection_server, (int)$vid, 'dd-data', 'Direct Data (All Plans)');
+            }
             $_SESSION["product_purchase_response"] = "All Direct Data plans cleared successfully.";
         } else {
             $_SESSION["product_purchase_response"] = "No Direct Data API configured to clear plans for.";
@@ -548,10 +558,10 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
                                                     <td class="text-end pe-3">
                                                         <div class="btn-group btn-group-sm">
                                                             '.(($product_smart_details['status'] == 1) ?
-                                                            '<a href="DirectData.php?action=disable&product_id='.$product_smart_details["product_id"].'&val_1='.$product_smart_details["val_1"].'&api_id='.$product_smart_details["api_id"].'" class="btn btn-outline-warning" title="Disable"><i class="bi bi-pause-fill"></i></a>' :
-                                                            '<a href="DirectData.php?action=enable&product_id='.$product_smart_details["product_id"].'&val_1='.$product_smart_details["val_1"].'&api_id='.$product_smart_details["api_id"].'" class="btn btn-outline-success" title="Enable"><i class="bi bi-play-fill"></i></a>'
+                                                            '<a href="DirectData.php?action=disable&product_id='.$product_smart_details["product_id"].'&val_1='.urlencode($product_smart_details["val_1"]).'&api_id='.$product_smart_details["api_id"].'" class="btn btn-outline-warning" title="Disable"><i class="bi bi-pause-fill"></i></a>' :
+                                                            '<a href="DirectData.php?action=enable&product_id='.$product_smart_details["product_id"].'&val_1='.urlencode($product_smart_details["val_1"]).'&api_id='.$product_smart_details["api_id"].'" class="btn btn-outline-success" title="Enable"><i class="bi bi-play-fill"></i></a>'
                                                             ).'
-                                                            <a href="DirectData.php?action=delete&product_id='.$product_smart_details["product_id"].'&val_1='.$product_smart_details["val_1"].'&api_id='.$product_smart_details["api_id"].'" class="btn btn-outline-danger" onclick="return confirm(\'Delete this package?\')" title="Delete"><i class="bi bi-trash"></i></a>
+                                                            <a href="DirectData.php?action=delete&product_id='.$product_smart_details["product_id"].'&val_1='.urlencode($product_smart_details["val_1"]).'&api_id='.$product_smart_details["api_id"].'" class="btn btn-outline-danger" onclick="return confirm(\'Delete this package?\')" title="Delete"><i class="bi bi-trash"></i></a>
                                                         </div>
                                                     </td>
                                                 </tr>';

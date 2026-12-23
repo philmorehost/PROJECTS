@@ -137,6 +137,12 @@ function bc_fund_render($model) {
     <section class="section dashboard" aria-labelledby="fund-heading"><div class="row justify-content-center"><div class="col-lg-8"><div class="card shadow-sm border-0 p-4">
     <h1 id="fund-heading" class="h4 fw-bold">Fund your wallet</h1>
     <p class="text-muted">Choose an enabled payment gateway or bank transfer method below. Wallet credits happen only after server verification.</p>
+    <?php if (($model['next'] ?? '') === 'BusinessUpgrade.php'): ?>
+        <div class="alert alert-primary d-flex flex-wrap align-items-center justify-content-between gap-2 small" role="status">
+            <div><strong>Business Upgrade — Step 1:</strong> Complete this wallet funding to automatically continue to your Personal KYC &amp; Business KYB submission.</div>
+            <a href="/web/BusinessUpgrade.php" class="btn btn-sm btn-outline-primary rounded-pill fw-bold">Back to Upgrade</a>
+        </div>
+    <?php endif; ?>
     <?php if ($success !== ''): ?><div class="alert alert-success" role="alert" tabindex="-1" data-fund-success><?php echo bc_fund_e($success); ?></div><?php endif; ?>
     <?php if ($error !== ''): ?><div class="alert alert-warning" role="alert" tabindex="-1" data-fund-error><?php echo bc_fund_e($error); ?></div><?php endif; ?>
     <?php if (!empty($model['retry'])): ?><p class="alert alert-info">Opening this page does not retry a previous payment. If you already paid, contact support with the original payment reference before paying again.</p><?php endif; ?>

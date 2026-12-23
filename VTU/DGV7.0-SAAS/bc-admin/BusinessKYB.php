@@ -28,7 +28,7 @@ if (isset($_GET['doc'], $_GET['uid'])) {
     $q_doc = mysqli_query($connection_server, "SELECT kyb_document FROM sas_users WHERE id='$uid' AND vendor_id='$vid' LIMIT 1");
     $row_doc = $q_doc ? mysqli_fetch_assoc($q_doc) : null;
     $file = trim((string)($row_doc['kyb_document'] ?? ''));
-    if ($file === '') { http_response_code(404); exit('No such document'); }
+    if ($file === '' || $file === 'NO-CAC-DECLARATION') { http_response_code(404); exit('No such document'); }
 
     $doc_name = basename($file);
     $base = false;
@@ -68,13 +68,30 @@ if (isset($_GET['doc'], $_GET['uid'])) {
 $bc_review_message = '';
 $bc_review_type = 'info';
 
+if (isset($_POST['save_kyb_policy'])) {
+    bc_validate_csrf();
+    $min_f = (float)preg_replace('/[^0-9.]+/', '', (string)($_POST['business_upgrade_min_funding'] ?? '0'));
+    if (!is_finite($min_f) || $min_f < 0) $min_f = 0.0;
+    $f_mode = (string)($_POST['business_upgrade_funding_mode'] ?? 'total_funding');
+    $allow_nocac = !empty($_POST['business_upgrade_allow_no_cac']);
+    if (function_exists('bc_fintech_kyb_save_settings') && bc_fintech_kyb_save_settings($vid, $min_f, $f_mode, $allow_nocac)) {
+        $_SESSION['product_purchase_response'] = 'Business Upgrade policy updated: Minimum funding ₦'
+            . number_format($min_f, 2) . ' (' . ($f_mode === 'current_balance' ? 'Current balance' : 'Total confirmed funding') . '), '
+            . ($allow_nocac ? 'Sole Proprietors without CAC allowed.' : 'CAC registration required.');
+    } else {
+        $_SESSION['product_purchase_response'] = 'Error: Unable to save Business Upgrade policy.';
+    }
+    header("Location: BusinessKYB.php");
+    exit();
+}
+
 if (isset($_POST['run_kyb_ai_review'])) {
     bc_validate_csrf();
     $uid = (int)($_POST['uid'] ?? 0);
     $q_target = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE id='$uid' AND vendor_id='$vid' LIMIT 1");
     $target_user = $q_target ? mysqli_fetch_assoc($q_target) : null;
     $ai_gate = bc_kyc_is_ai_enabled($connection_server, (int)$vid);
-    if (!$target_user || empty($target_user['kyb_document'])) {
+    if (!$target_user || empty($target_user['kyb_document']) || $target_user['kyb_document'] === 'NO-CAC-DECLARATION') {
         $_SESSION['product_purchase_response'] = 'Error: KYB applicant or registration document not found.';
     } elseif (empty($ai_gate['enabled'])) {
         $_SESSION['product_purchase_response'] = 'AI Compliance disabled: ' . ($ai_gate['reason'] ?? 'Enable Global AI & KYC/KYB AI to run automated document rating.');
@@ -156,6 +173,7 @@ if (isset($_POST['kyb_decision'])) {
 }
 
 $bc_pending = bc_fintech_kyb_pending($vid, 200);
+$bc_kyb_policy = function_exists('bc_fintech_kyb_settings') ? bc_fintech_kyb_settings($vid) : ['min_funding' => 0.0, 'funding_mode' => 'total_funding', 'allow_no_cac' => true];
 
 // Recently decided, for context.
 $bc_decided = [];
@@ -178,6 +196,39 @@ bc_adm_head("Business KYB Review | " . ($get_all_super_admin_site_details["site_
         <div class="alert alert-info py-2 small" role="alert"><?php echo htmlspecialchars($_SESSION['product_purchase_response']); ?></div>
         <?php unset($_SESSION['product_purchase_response']); ?>
     <?php endif; ?>
+
+    <div class="card shadow-sm border-0 rounded-4 mb-4">
+        <div class="card-header bg-white py-3 border-0">
+            <h5 class="fw-bold mb-0 text-primary"><i class="bi bi-sliders me-2"></i>Business Upgrade Policy</h5>
+            <p class="small text-muted mb-0">Require a minimum wallet funding before personal users can start KYC/KYB upgrade, and choose whether sole proprietors without CAC can apply.</p>
+        </div>
+        <div class="card-body">
+            <form method="post" action="BusinessKYB.php" class="row g-3 align-items-end">
+                <?php echo bc_csrf_field(); ?>
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold" for="business_upgrade_min_funding">MINIMUM FUNDING REQUIRED (₦)</label>
+                    <input id="business_upgrade_min_funding" name="business_upgrade_min_funding" type="number" min="0" step="100" class="form-control"
+                           value="<?php echo htmlspecialchars(number_format((float)$bc_kyb_policy['min_funding'], 2, '.', ''), ENT_QUOTES, 'UTF-8'); ?>" />
+                    <div class="form-text small">Set <code>0</code> to allow starting upgrade without funding first.</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold" for="business_upgrade_funding_mode">FUNDING CHECK METHOD</label>
+                    <select id="business_upgrade_funding_mode" name="business_upgrade_funding_mode" class="form-select">
+                        <option value="total_funding" <?php echo ($bc_kyb_policy['funding_mode'] === 'total_funding') ? 'selected' : ''; ?>>Total Confirmed Wallet Funding</option>
+                        <option value="current_balance" <?php echo ($bc_kyb_policy['funding_mode'] === 'current_balance') ? 'selected' : ''; ?>>Current Wallet Balance</option>
+                    </select>
+                    <div class="form-text small">How the minimum funding threshold is evaluated.</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" role="switch" id="business_upgrade_allow_no_cac" name="business_upgrade_allow_no_cac" value="1" <?php echo !empty($bc_kyb_policy['allow_no_cac']) ? 'checked' : ''; ?>>
+                        <label class="form-check-label small fw-bold" for="business_upgrade_allow_no_cac">Allow Sole Proprietors without CAC</label>
+                    </div>
+                    <button type="submit" name="save_kyb_policy" value="1" class="btn btn-primary rounded-pill px-4 fw-bold w-100">Save Upgrade Policy</button>
+                </div>
+            </form>
+        </div>
+    </div>
 
     <div class="card shadow-sm border-0 rounded-4">
         <div class="card-header bg-white py-3 border-0">
@@ -212,6 +263,8 @@ bc_adm_head("Business KYB Review | " . ($get_all_super_admin_site_details["site_
                         $kyb_report = function_exists('bc_kyb_ai_get_report') ? bc_kyb_ai_get_report($connection_server, $uid, $vid) : null;
                         $row_kyc_ok = function_exists('bc_kyc_approval_current') ? bc_kyc_approval_current($row) : ((int)($row['kyc_status'] ?? 0) === 2);
                         $row_kyc_status = (int)($row['kyc_status'] ?? 0);
+                        $is_no_cac = (strpos((string)($row['kyb_registration_no'] ?? ''), 'NO-CAC') === 0 || (string)($row['kyb_document'] ?? '') === 'NO-CAC-DECLARATION');
+                        $sole_prop = ($is_no_cac && function_exists('bc_fintech_kyb_get_sole_prop_profile')) ? bc_fintech_kyb_get_sole_prop_profile($vid, $uid) : null;
                     ?>
                         <tr>
                             <td class="ps-4">
@@ -234,15 +287,32 @@ bc_adm_head("Business KYB Review | " . ($get_all_super_admin_site_details["site_
                             </td>
                             <td>
                                 <div class="small fw-bold"><?php echo htmlspecialchars((string)($row['kyb_business_name'] ?? '—')); ?></div>
-                                <div class="small text-muted">Reg: <?php echo htmlspecialchars((string)($row['kyb_registration_no'] ?? '—')); ?></div>
+                                <?php if ($is_no_cac): ?>
+                                    <span class="badge bg-info bg-opacity-10 text-info my-1">Sole Proprietor (No CAC)</span>
+                                    <?php if (is_array($sole_prop)): ?>
+                                        <?php if (!empty($sole_prop['business_address'])): ?>
+                                            <div class="small text-muted">Address: <?php echo htmlspecialchars((string)$sole_prop['business_address']); ?></div>
+                                        <?php endif; ?>
+                                        <?php if (!empty($sole_prop['business_description'])): ?>
+                                            <div class="small text-muted">Activity: <?php echo htmlspecialchars((string)$sole_prop['business_description']); ?></div>
+                                        <?php endif; ?>
+                                        <?php if (!empty($sole_prop['alt_doc_type'])): ?>
+                                            <div class="small text-muted">Alt Doc: <?php echo htmlspecialchars((string)$sole_prop['alt_doc_type']); ?></div>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+                                <?php else: ?>
+                                    <div class="small text-muted">Reg: <?php echo htmlspecialchars((string)($row['kyb_registration_no'] ?? '—')); ?></div>
+                                <?php endif; ?>
                                 <div class="small text-muted"><?php echo htmlspecialchars((string)$cat); ?></div>
                             </td>
                             <td>
-                                <?php if (!empty($row['kyb_document'])): ?>
+                                <?php if (!empty($row['kyb_document']) && $row['kyb_document'] !== 'NO-CAC-DECLARATION'): ?>
                                     <a class="small" target="_blank" rel="noopener"
                                        href="BusinessKYB.php?doc=1&amp;uid=<?php echo $uid; ?>">
                                         <i class="bi bi-file-earmark-text me-1"></i>View document
                                     </a>
+                                <?php elseif ($is_no_cac): ?>
+                                    <span class="badge bg-secondary bg-opacity-10 text-secondary">No CAC doc (Sole Prop)</span>
                                 <?php else: ?>
                                     <span class="small text-danger">Missing</span>
                                 <?php endif; ?>
@@ -276,7 +346,7 @@ bc_adm_head("Business KYB Review | " . ($get_all_super_admin_site_details["site_
                                 <?php else: ?>
                                     <span class="small text-muted d-block">No AI report yet</span>
                                 <?php endif; ?>
-                                <?php if (!empty($ai_gate_kyb['enabled']) && !empty($row['kyb_document'])): ?>
+                                <?php if (!empty($ai_gate_kyb['enabled']) && !empty($row['kyb_document']) && $row['kyb_document'] !== 'NO-CAC-DECLARATION'): ?>
                                     <form method="post" action="BusinessKYB.php" class="mt-1">
                                         <?php echo bc_csrf_field(); ?>
                                         <input type="hidden" name="uid" value="<?php echo $uid; ?>">

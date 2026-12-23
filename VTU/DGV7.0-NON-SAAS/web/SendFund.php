@@ -20,7 +20,30 @@ if (file_exists($banks_json_path)) {
     $retrieve_bank_list = json_decode($banks_raw, true) ?: [];
 }
 
+$u_name = $get_logged_user_details['username'] ?? '';
+$v_id = $get_logged_user_details['vendor_id'] ?? 0;
+
+require_once __DIR__ . '/../func/bc-withdrawal-eligibility.php';
+$withdrawal_eligibility = bc_withdrawal_get_user_eligibility($connection_server, (int)$v_id, (string)$u_name);
+$withdrawal_eligible = !empty($withdrawal_eligibility['eligible']);
+
 if (isset($_POST["initiate-transfer"]) || isset($_POST["process-transfer"])) {
+    if (!$withdrawal_eligible) {
+        unset($_SESSION["amount"], $_SESSION["transfer_fee"], $_SESSION["account_number"], $_SESSION["transfer_enquiry_id"], $_SESSION["bank_code"], $_SESSION["bank_name"], $_SESSION["account_name"], $_SESSION["narration"]);
+        $error_data = [
+            "status" => "error",
+            "title" => "Withdrawal Not Unlocked",
+            "message" => bc_withdrawal_ineligible_message($withdrawal_eligibility)
+        ];
+        if (isset($_POST['is_ajax'])) {
+            header('Content-Type: application/json');
+            echo json_encode($error_data);
+            exit();
+        }
+        $_SESSION["transfer_result"] = $error_data;
+        header("Location: SendFund.php");
+        exit();
+    }
     $purchase_method = "web";
     $action_function = 1;
 
@@ -144,6 +167,12 @@ if (isset($_POST["initiate-transfer"]) || isset($_POST["process-transfer"])) {
 }
 
 if (isset($_POST["verify-bank"])) {
+    if (!$withdrawal_eligible) {
+        unset($_SESSION["amount"], $_SESSION["transfer_fee"], $_SESSION["account_number"], $_SESSION["transfer_enquiry_id"], $_SESSION["bank_code"], $_SESSION["bank_name"], $_SESSION["account_name"], $_SESSION["narration"]);
+        $_SESSION["product_purchase_response"] = bc_withdrawal_ineligible_message($withdrawal_eligibility);
+        header("Location: " . $_SERVER["REQUEST_URI"]);
+        exit();
+    }
     $purchase_method = "web";
     $action_function = 3;
 
@@ -183,6 +212,10 @@ if (isset($_POST["verify-bank"])) {
 if (isset($_POST["send_otp"])) {
     require_once __DIR__.'/../func/bc-feature-email-otp.php';
     header('Content-Type: application/json; charset=UTF-8');header('Cache-Control: no-store');
+    if (!$withdrawal_eligible) {
+        echo json_encode(['status' => 'error', 'message' => bc_withdrawal_ineligible_message($withdrawal_eligibility)]);
+        exit;
+    }
     echo json_encode(bc_feature_email_otp($get_logged_user_details,'withdrawal'));exit;
 }
 
@@ -203,6 +236,10 @@ if (isset($_POST["delete_beneficiary"])) {
 
 // Handle AJAX Account Resolution
 if (isset($_POST["resolve_account"])) {
+    if (!$withdrawal_eligible) {
+        echo json_encode(['status' => 'failed', 'message' => bc_withdrawal_ineligible_message($withdrawal_eligibility)]);
+        exit();
+    }
     $bank_code = mysqli_real_escape_string($connection_server, trim($_POST["bank_code"]));
     $account_number = mysqli_real_escape_string($connection_server, trim($_POST["account_number"]));
 
@@ -332,10 +369,12 @@ if ($sf_result !== null) unset($_SESSION["transfer_result"]);
                         <div class="sf-hero__bal"><small>Wallet balance</small><b>&#8358;<?php echo number_format((float)$get_logged_user_details['balance'], 2); ?></b></div>
                         <?php } ?>
                     </div>
+                    <?php if ($withdrawal_eligible) { ?>
                     <div class="sf-steps">
                         <span class="<?php echo isset($_SESSION["transfer_enquiry_id"]) ? 'done' : 'on'; ?>"><i class="bi bi-1-circle"></i> Verify account</span>
                         <span class="<?php echo isset($_SESSION["transfer_enquiry_id"]) ? 'on' : ''; ?>"><i class="bi bi-2-circle"></i> Confirm &amp; send</span>
                     </div>
+                    <?php } ?>
                     <div class="card-body p-4 p-md-5 pt-2">
                     <?php
                     // Prevent default footer modal from showing if we have a transfer result
@@ -349,7 +388,112 @@ if ($sf_result !== null) unset($_SESSION["transfer_result"]);
                         </div>
                     <?php unset($_SESSION["product_purchase_response"]); } ?>
 
-                    <?php if (!isset($_SESSION["transfer_enquiry_id"])) {
+                    <?php if (!$withdrawal_eligible) {
+                        $el_amt = (float)$withdrawal_eligibility['tx_amount'];
+                        $el_min_amt = (float)$withdrawal_eligibility['min_tx_amount'];
+                        $el_rem_amt = (float)$withdrawal_eligibility['remaining_amount'];
+                        $el_amt_pct = (int)$withdrawal_eligibility['amount_percent'];
+                        $el_amt_met = !empty($withdrawal_eligibility['amount_met']);
+
+                        $el_cnt = (int)$withdrawal_eligibility['tx_count'];
+                        $el_min_cnt = (int)$withdrawal_eligibility['min_tx_count'];
+                        $el_rem_cnt = (int)$withdrawal_eligibility['remaining_count'];
+                        $el_cnt_pct = (int)$withdrawal_eligibility['count_percent'];
+                        $el_cnt_met = !empty($withdrawal_eligibility['count_met']);
+
+                        $el_overall_pct = (int)$withdrawal_eligibility['overall_percent'];
+                    ?>
+                        <div id="withdrawal-eligibility-panel" class="py-2">
+                            <div class="alert alert-warning border-0 rounded-4 p-4 mb-4">
+                                <div class="d-flex align-items-start gap-3">
+                                    <div class="bg-warning bg-opacity-25 text-warning-emphasis rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 48px; height: 48px;">
+                                        <i class="bi bi-shield-lock-fill fs-4"></i>
+                                    </div>
+                                    <div>
+                                        <h5 class="fw-bold mb-1 text-dark">Withdrawal Eligibility Required</h5>
+                                        <p class="small text-muted mb-0">
+                                            To unlock bank withdrawals, you must complete both
+                                            <?php if ($el_min_amt > 0) { ?>at least <strong>₦<?php echo number_format($el_min_amt, 2); ?></strong> in cumulative qualifying transactions<?php } ?>
+                                            <?php if ($el_min_amt > 0 && $el_min_cnt > 0) { ?> and <?php } ?>
+                                            <?php if ($el_min_cnt > 0) { ?>at least <strong><?php echo number_format($el_min_cnt); ?> separate completed transactions</strong><?php } ?>.
+                                            Wallet deposits, refunds, and transfers do not count toward eligibility.
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="row g-3 mb-4">
+                                <div class="col-sm-4">
+                                    <div class="p-3 bg-light rounded-4 border text-center h-100">
+                                        <small class="text-muted text-uppercase fw-bold d-block mb-1" style="font-size: 10px;">Completed Volume</small>
+                                        <span class="h6 fw-bold text-dark mb-0">₦<?php echo number_format($el_amt, 2); ?></span>
+                                        <small class="text-muted d-block mt-1">of ₦<?php echo number_format($el_min_amt, 2); ?></small>
+                                    </div>
+                                </div>
+                                <div class="col-sm-4">
+                                    <div class="p-3 bg-light rounded-4 border text-center h-100">
+                                        <small class="text-muted text-uppercase fw-bold d-block mb-1" style="font-size: 10px;">Completed Count</small>
+                                        <span class="h6 fw-bold text-dark mb-0"><?php echo number_format($el_cnt); ?> txns</span>
+                                        <small class="text-muted d-block mt-1">of <?php echo number_format($el_min_cnt); ?> required</small>
+                                    </div>
+                                </div>
+                                <div class="col-sm-4">
+                                    <div class="p-3 bg-light rounded-4 border text-center h-100">
+                                        <small class="text-muted text-uppercase fw-bold d-block mb-1" style="font-size: 10px;">Overall Progress</small>
+                                        <span class="h6 fw-bold text-primary mb-0"><?php echo $el_overall_pct; ?>%</span>
+                                        <small class="text-muted d-block mt-1">Toward unlock</small>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <?php if ($el_min_amt > 0) { ?>
+                            <div class="p-3 rounded-4 border mb-3 bg-white">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="small fw-bold text-dark"><i class="bi bi-cash-stack me-2 text-primary"></i>Transaction Volume Threshold</span>
+                                    <span class="badge <?php echo $el_amt_met ? 'bg-success' : 'bg-primary'; ?> rounded-pill"><?php echo $el_amt_pct; ?>%</span>
+                                </div>
+                                <div class="progress bg-light mb-2" style="height: 10px; border-radius: 999px;" role="progressbar" aria-label="Transaction volume eligibility progress" aria-valuenow="<?php echo $el_amt_pct; ?>" aria-valuemin="0" aria-valuemax="100">
+                                    <div class="progress-bar <?php echo $el_amt_met ? 'bg-success' : 'bg-primary'; ?>" style="width: <?php echo $el_amt_pct; ?>%;"></div>
+                                </div>
+                                <div class="d-flex justify-content-between small text-muted">
+                                    <span>₦<?php echo number_format($el_amt, 2); ?> / ₦<?php echo number_format($el_min_amt, 2); ?></span>
+                                    <span><?php echo $el_amt_met ? 'Volume threshold met' : ('₦' . number_format($el_rem_amt, 2) . ' remaining'); ?></span>
+                                </div>
+                            </div>
+                            <?php } ?>
+
+                            <?php if ($el_min_cnt > 0) { ?>
+                            <div class="p-3 rounded-4 border mb-4 bg-white">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="small fw-bold text-dark"><i class="bi bi-repeat me-2 text-info"></i>Transaction Count Threshold</span>
+                                    <span class="badge <?php echo $el_cnt_met ? 'bg-success' : 'bg-info text-dark'; ?> rounded-pill"><?php echo $el_cnt_pct; ?>%</span>
+                                </div>
+                                <div class="progress bg-light mb-2" style="height: 10px; border-radius: 999px;" role="progressbar" aria-label="Transaction count eligibility progress" aria-valuenow="<?php echo $el_cnt_pct; ?>" aria-valuemin="0" aria-valuemax="100">
+                                    <div class="progress-bar <?php echo $el_cnt_met ? 'bg-success' : 'bg-info'; ?>" style="width: <?php echo $el_cnt_pct; ?>%;"></div>
+                                </div>
+                                <div class="d-flex justify-content-between small text-muted">
+                                    <span><?php echo number_format($el_cnt); ?> / <?php echo number_format($el_min_cnt); ?> transactions</span>
+                                    <span><?php echo $el_cnt_met ? 'Count threshold met' : (number_format($el_rem_cnt) . ' more transaction(s) needed'); ?></span>
+                                </div>
+                            </div>
+                            <?php } ?>
+
+                            <div class="d-flex flex-wrap gap-2">
+                                <a href="Dashboard.php" class="btn btn-primary rounded-pill fw-bold px-4">
+                                    <i class="bi bi-grid me-2"></i>Back to Dashboard
+                                </a>
+                                <a href="Transactions.php" class="btn btn-outline-secondary rounded-pill fw-bold px-4">
+                                    <i class="bi bi-receipt me-2"></i>View Transactions
+                                </a>
+                            </div>
+                        </div>
+                    <?php } else {
+                        if ((float)$withdrawal_eligibility['min_tx_amount'] > 0 || (int)$withdrawal_eligibility['min_tx_count'] > 0) { ?>
+                        <div id="withdrawal-eligibility-unlocked" class="alert alert-success border-0 rounded-4 py-2 px-3 mb-4 small d-flex align-items-center justify-content-between flex-wrap gap-2">
+                            <span><i class="bi bi-check-circle-fill me-2"></i><strong>Withdrawal Unlocked:</strong> <?php echo number_format((int)$withdrawal_eligibility['tx_count']); ?> completed transactions (₦<?php echo number_format((float)$withdrawal_eligibility['tx_amount'], 2); ?>) verified.</span>
+                        </div>
+                    <?php }
+                    if (!isset($_SESSION["transfer_enquiry_id"])) {
                         $u_name = $get_logged_user_details['username'];
                         $v_id = $get_logged_user_details['vendor_id'];
                         $get_beneficiaries = mysqli_query($connection_server, "SELECT * FROM sas_withdrawal_beneficiaries WHERE vendor_id='$v_id' AND username='$u_name' ORDER BY id DESC LIMIT 4");
@@ -498,7 +642,7 @@ if ($sf_result !== null) unset($_SESSION["transfer_result"]);
                                 <i class="bi bi-x-circle me-1"></i> Cancel and Change Details
                             </button>
                         </form>
-                    <?php } ?>
+                    <?php } } ?>
                 </div>
             </div>
         </div>
