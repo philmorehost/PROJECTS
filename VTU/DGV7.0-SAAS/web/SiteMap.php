@@ -200,8 +200,12 @@ function sm_card($icon, $icon_bg, $title, $desc, $url, $service_key = null, $tag
 
 <!-- ── Developer API ─────────────────────────────────────────────── -->
 <?php
-$sm_is_business = ((int)($get_logged_user_details['account_level'] ?? 1) === 3)
-    && (!function_exists('bc_fintech_account_type') || bc_fintech_account_type($get_logged_user_details) === 'business');
+$sm_is_business = function_exists('bc_fintech_account_type')
+    ? (bc_fintech_account_type($get_logged_user_details) === 'business')
+    : ((int)($get_logged_user_details['account_level'] ?? 1) === 3);
+if (!$sm_is_business && ((int)($get_logged_user_details['kyb_status'] ?? 0) === 2) && (!function_exists('bc_fintech_account_type') || bc_fintech_account_type($get_logged_user_details) !== 'personal')) {
+    $sm_is_business = true;
+}
 ?>
 <?php if ($sm_is_business): ?>
 <div class="sm-section">

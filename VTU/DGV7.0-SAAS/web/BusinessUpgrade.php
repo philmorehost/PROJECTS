@@ -456,7 +456,12 @@ bc_app_head("Business Upgrade | " . ($get_all_site_details["site_title"] ?? 'Acc
 
         <?php if ($bc_current_type === 'business'): ?>
           <div class="alert alert-success small mb-0">
-            This account is already a business account. Your merchant tools and developer dashboard are on the website.
+            <div>This account is already a business account. Your merchant tools and developer dashboard are on the website.</div>
+            <?php if (!function_exists('isServiceEnabled') || isServiceEnabled('developer_api', $bc_upgrade_vendor)): ?>
+              <div class="mt-2">
+                <a href="APIDocs.php" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold"><i class="bi bi-braces me-1"></i>Open API Documentation</a>
+              </div>
+            <?php endif; ?>
           </div>
 
         <?php elseif ($bc_kyb_status === 1): ?>
@@ -515,7 +520,12 @@ bc_app_head("Business Upgrade | " . ($get_all_site_details["site_title"] ?? 'Acc
 
         <?php elseif ($bc_kyb_status === 2): ?>
           <div class="alert alert-success small mb-0">
-            Your business has been approved. Business features are available on the website.
+            <div>Your business has been approved. Business features are available on the website.</div>
+            <?php if (!function_exists('isServiceEnabled') || isServiceEnabled('developer_api', $bc_upgrade_vendor)): ?>
+              <div class="mt-2">
+                <a href="APIDocs.php" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold"><i class="bi bi-braces me-1"></i>Open API Documentation</a>
+              </div>
+            <?php endif; ?>
           </div>
         <?php endif; ?>
 
