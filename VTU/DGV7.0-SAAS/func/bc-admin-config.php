@@ -14,6 +14,7 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 include_once(__DIR__ . "/bc-connect.php");
+include_once(__DIR__ . "/bc-remote-vendor.php");
 
 if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === true) {
     header("HTTP/1.1 503 Service Temporarily Unavailable");

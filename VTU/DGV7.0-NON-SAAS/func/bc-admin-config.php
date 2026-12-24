@@ -14,6 +14,7 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 include_once(__DIR__ . "/bc-connect.php");
+include_once(__DIR__ . "/bc-remote-vendor.php");
 
 if (!$connection_server) {
     if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/bc-admin/Error.php", "/index.php"))) {
