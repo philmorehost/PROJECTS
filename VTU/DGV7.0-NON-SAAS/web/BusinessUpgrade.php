@@ -384,7 +384,7 @@ bc_app_head("Business Upgrade | " . ($get_all_site_details["site_title"] ?? 'Acc
         <h6 class="fw-bold mb-3">What changes</h6>
         <ul class="small text-muted ps-3 mb-0">
           <li class="mb-2">Unlocks invoicing, POS, bulk payouts and cross-border tools.</li>
-          <li class="mb-2">Developer API, docs, keys and webhooks become available.</li>
+          <li class="mb-2">Developer API docs become available; verify your domain on the API page to unlock your API key and webhooks.</li>
           <li class="mb-2">Business accounts are used on the <strong>website only</strong>; the mobile apps stay personal.</li>
           <li>Your pricing level is not changed by this upgrade.</li>
         </ul>
@@ -455,12 +455,28 @@ bc_app_head("Business Upgrade | " . ($get_all_site_details["site_title"] ?? 'Acc
         <?php endif; ?>
 
         <?php if ($bc_current_type === 'business'): ?>
+          <?php
+            $bc_domain_ok = function_exists('bc_api_domain_is_verified') && bc_api_domain_is_verified($bc_merged_user);
+            $bc_api_active = ((int)($bc_merged_user['api_status'] ?? 0) === 1);
+          ?>
           <div class="alert alert-success small mb-0">
             <div>This account is already a business account. Your merchant tools and developer dashboard are on the website.</div>
             <?php if (!function_exists('isServiceEnabled') || isServiceEnabled('developer_api', $bc_upgrade_vendor)): ?>
-              <div class="mt-2">
-                <a href="APIDocs.php" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold"><i class="bi bi-braces me-1"></i>Open API Documentation</a>
-              </div>
+              <?php if ($bc_domain_ok && $bc_api_active): ?>
+                <div class="mt-2 text-success fw-semibold"><i class="bi bi-patch-check-fill me-1"></i>Domain verified (<?php echo htmlspecialchars((string)($bc_merged_user['api_domain'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>) — API Key unlocked.</div>
+                <div class="mt-2">
+                  <a href="APIDocs.php#authentication" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold"><i class="bi bi-braces me-1"></i>Open API Documentation</a>
+                </div>
+              <?php elseif (!$bc_domain_ok): ?>
+                <div class="mt-2 text-dark fw-semibold"><i class="bi bi-globe me-1"></i>Next step: Verify your business domain on the API Documentation page to unlock your Private API Key.</div>
+                <div class="mt-2">
+                  <a href="APIDocs.php#authentication" class="btn btn-dark btn-sm rounded-pill px-3 fw-bold"><i class="bi bi-shield-lock me-1"></i>Verify Domain &amp; Unlock API Key</a>
+                </div>
+              <?php else: ?>
+                <div class="mt-2">
+                  <a href="APIDocs.php#authentication" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold"><i class="bi bi-braces me-1"></i>Open API Documentation</a>
+                </div>
+              <?php endif; ?>
             <?php endif; ?>
           </div>
 

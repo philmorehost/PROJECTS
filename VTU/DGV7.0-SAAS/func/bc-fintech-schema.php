@@ -78,6 +78,9 @@ function bc_fintech_ensure_schema() {
         'kyb_category'        => "VARCHAR(80) NULL DEFAULT NULL",
         'kyb_document'        => "VARCHAR(255) NULL DEFAULT NULL",
         'kyb_note'            => "TEXT NULL DEFAULT NULL",
+        'api_domain_verified'    => "TINYINT(1) NOT NULL DEFAULT 0",
+        'api_domain_token'       => "VARCHAR(64) NULL DEFAULT NULL",
+        'api_domain_verified_at' => "DATETIME NULL DEFAULT NULL",
     ];
     foreach ($user_columns as $column => $definition) {
         if (!bc_fintech_ensure_column('sas_users', $column, $definition)) return false;
