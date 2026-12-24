@@ -69,7 +69,10 @@ if ((int)($user['status'] ?? 0) !== 1 || (int)($user['is_blocked'] ?? 0) === 1) 
     ai_api_json(403, ["status" => "error", "message" => "Account is not active"]);
 }
 
-if ($user['account_level'] != 3 || $user['api_status'] != 1) {
+$is_biz_ai = function_exists('bc_fintech_developer_api_allowed')
+    ? bc_fintech_developer_api_allowed($user)
+    : ((int)($user['account_level'] ?? 1) === 3);
+if (!$is_biz_ai || (int)($user['api_status'] ?? 0) !== 1) {
     ai_api_json(403, ["status" => "error", "message" => "Account not authorized for API access"]);
 }
 

@@ -10,8 +10,12 @@ if (!isset($get_logged_user_details) || !is_array($get_logged_user_details) || e
 	exit();
 }
 
-$is_business_acct = ((int)($get_logged_user_details['account_level'] ?? 1) === 3)
-	&& (!function_exists('bc_fintech_account_type') || bc_fintech_account_type($get_logged_user_details) === 'business');
+$is_business_acct = function_exists('bc_fintech_account_type')
+	? (bc_fintech_account_type($get_logged_user_details) === 'business')
+	: ((int)($get_logged_user_details['account_level'] ?? 1) === 3);
+if (!$is_business_acct && ((int)($get_logged_user_details['kyb_status'] ?? 0) === 2) && (!function_exists('bc_fintech_account_type') || bc_fintech_account_type($get_logged_user_details) !== 'personal')) {
+	$is_business_acct = true;
+}
 if (!$is_business_acct) {
 	header("Location: /web/BusinessUpgrade.php?notice=api_business_only");
 	exit();
@@ -417,7 +421,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 			<!-- Main Content -->
 			<div class="col-lg-9">
 
-				<?php if(isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && empty($get_logged_user_details['api_domain'])): ?>
+				<?php if(isset($get_logged_user_details) && $is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1 && empty($get_logged_user_details['api_domain'])): ?>
 				<div class="alert alert-danger border-0 shadow-sm rounded-4 mb-4 p-4 d-flex align-items-center">
 					<div class="bg-danger bg-opacity-10 text-danger rounded-circle p-3 me-3">
 						<i class="bi bi-exclamation-triangle-fill fs-3"></i>
@@ -437,7 +441,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 						<p>To access our endpoints, every request must include your <code>api_key</code>. This key acts as your identity and authorization token.</p>
 
 						<?php if (isset($get_logged_user_details)) { ?>
-							<?php if ($get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1 && (!function_exists('bc_fintech_developer_api_allowed') || bc_fintech_developer_api_allowed($get_logged_user_details))) { ?>
+							<?php if ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1 && (!function_exists('bc_fintech_developer_api_allowed') || bc_fintech_developer_api_allowed($get_logged_user_details))) { ?>
 								<div class="bg-primary bg-opacity-10 p-4 rounded-4 border border-primary border-opacity-25 mt-4">
 									<div class="d-flex justify-content-between align-items-center mb-3">
 										<label class="small fw-bold text-muted text-uppercase">Your Private API Key</label>
@@ -507,7 +511,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 							<form id="test-profile-form" onsubmit="runTest(event, '/web/api/profile.php', 'test-profile-form', 'test-profile-res')">
 								<div class="row g-3">
 									<div class="col-md-10">
-										<input type="text" name="api_key" class="form-control" placeholder="Paste your API Key here" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" placeholder="Paste your API Key here" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-2">
 										<button type="submit" class="btn btn-test w-100">Fetch</button>
@@ -548,7 +552,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 							<form id="test-vb-form" onsubmit="runTest(event, '/web/api/virtual-banks.php', 'test-vb-form', 'test-vb-res')">
 								<div class="row g-3">
 									<div class="col-md-10">
-										<input type="text" name="api_key" class="form-control" placeholder="Paste your API Key here" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" placeholder="Paste your API Key here" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-2">
 										<button type="submit" class="btn btn-test w-100">Fetch Banks</button>
@@ -679,7 +683,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 							<form id="test-plans-form" onsubmit="runTest(event, '/web/api/data-plans.php', 'test-plans-form', 'test-plans-res')">
 								<div class="row g-3">
 									<div class="col-md-10">
-										<input type="text" name="api_key" class="form-control" placeholder="Paste your API Key here" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" placeholder="Paste your API Key here" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-2">
 										<button type="submit" class="btn btn-test w-100">Fetch</button>
@@ -724,7 +728,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Network</label>
@@ -786,7 +790,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-4">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-4">
 										<label class="small fw-bold">Action</label>
@@ -844,7 +848,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Network</label>
@@ -915,7 +919,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Provider Type</label>
@@ -977,7 +981,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Disco Provider</label>
@@ -1046,7 +1050,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-3">
 										<label class="small fw-bold">Exam Type</label>
@@ -1108,7 +1112,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Network</label>
@@ -1175,7 +1179,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Provider</label>
@@ -1298,7 +1302,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Network</label>
@@ -1518,7 +1522,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-12">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-12">
 										<label class="small fw-bold">Your Prompt</label>
@@ -1740,7 +1744,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Transaction Reference</label>

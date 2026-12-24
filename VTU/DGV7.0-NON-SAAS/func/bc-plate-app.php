@@ -125,24 +125,44 @@ if (!function_exists('bc_app_tier_service')) {
         if (!in_array($tier, array('personal', 'business'), true)) return false;
         $vendor_id = (int)($user['vendor_id'] ?? 0);
         $matrix = bc_fintech_matrix_read($vendor_id);
-        if (!isset($matrix[$service])) return false;
+        if (!isset($matrix[$service])) {
+            // Built-in developer_api has no separate fintech provider row until saved; allow for Business when service is enabled.
+            if ($service === 'developer_api' && $tier === 'business') {
+                return bc_app_service_on('developer_api');
+            }
+            return false;
+        }
         $row = $matrix[$service];
         $row['service_name'] = $service;
-        return bc_fintech_tier_effective($row, $tier);
+        if (bc_fintech_tier_effective($row, $tier)) {
+            return true;
+        }
+        // ServiceControl.php saves status=1 without toggling provider_ready (schema default 0);
+        // allow built-in developer_api for Business unless explicitly disabled.
+        if ($service === 'developer_api' && $tier === 'business'
+            && isset($row['status']) && (int)$row['status'] === 1
+            && (int)($row['business_enabled'] ?? 1) === 1
+            && array_key_exists('provider_ready', $row) && (int)$row['provider_ready'] === 0) {
+            return true;
+        }
+        return false;
     }
 }
 
 if (!function_exists('bc_app_is_business_user')) {
-    /** Strictly true only for logged-in Business-level accounts (level 3 + business type). */
+    /** Strictly true for logged-in Business accounts (account_type=business, KYB-approved, or legacy level 3). */
     function bc_app_is_business_user($user = null) {
         if ($user === null) {
             $site = bc_app_site();
             $user = $site['user'];
         }
         if (!is_array($user) || empty($user)) return false;
-        if ((int)($user['account_level'] ?? 1) !== 3) return false;
-        if (function_exists('bc_fintech_account_type') && bc_fintech_account_type($user) !== 'business') return false;
-        return true;
+        if (function_exists('bc_fintech_account_type')) {
+            $tier = bc_fintech_account_type($user);
+            if ($tier === 'business') return true;
+            if ($tier === 'personal') return false;
+        }
+        return ((int)($user['account_level'] ?? 1) === 3) || ((int)($user['kyb_status'] ?? 0) === 2);
     }
 }
 
