@@ -27,30 +27,77 @@ if (function_exists('isServiceEnabled') && !isServiceEnabled('developer_api')) {
 	exit();
 }
 
-if (isset($_POST["update-domain"])) {
+$is_dev_api_allowed = (!function_exists('bc_fintech_developer_api_allowed') || bc_fintech_developer_api_allowed($get_logged_user_details));
+$is_domain_verified = function_exists('bc_api_domain_is_verified')
+	? bc_api_domain_is_verified($get_logged_user_details)
+	: (!empty(trim((string)($get_logged_user_details['api_domain'] ?? ''))) && (int)($get_logged_user_details['api_status'] ?? 0) === 1);
+$is_api_key_unlocked = $is_business_acct && $is_dev_api_allowed && $is_domain_verified && ((int)($get_logged_user_details['api_status'] ?? 0) === 1);
+
+if (isset($_POST["submit_api_domain"]) || isset($_POST["update-domain"])) {
 	if (function_exists('bc_validate_csrf')) bc_validate_csrf();
-	$can_dev_api = $is_business_acct
-		&& (int)($get_logged_user_details['api_status'] ?? 0) === 1
-		&& (!function_exists('bc_fintech_developer_api_allowed') || bc_fintech_developer_api_allowed($get_logged_user_details));
-	if ($can_dev_api) {
-		$domain = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST['api_domain'] ?? '')));
-		mysqli_query($connection_server, "UPDATE sas_users SET api_domain='$domain' WHERE id='" . (int)$get_logged_user_details["id"] . "'");
-		$_SESSION["product_purchase_response"] = "API Whitelisted Domain Updated Successfully!";
-		header("Location: " . $_SERVER["REQUEST_URI"]);
+	if ($is_business_acct && $is_dev_api_allowed) {
+		$uid = (int)$get_logged_user_details["id"];
+		$vid = (int)$get_logged_user_details["vendor_id"];
+		$raw_domain = (string)($_POST['api_domain'] ?? '');
+		if (function_exists('bc_api_domain_begin_verification')) {
+			$res = bc_api_domain_begin_verification($uid, $vid, $raw_domain);
+			if (!empty($res['ok'])) {
+				if (!empty($res['already_verified'])) {
+					$_SESSION["api_domain_notice"] = ['type' => 'success', 'text' => 'Domain ' . $res['domain'] . ' is already verified.'];
+					$_SESSION["product_purchase_response"] = "Domain " . $res['domain'] . " is already verified.";
+				} else {
+					$_SESSION["api_domain_notice"] = ['type' => 'info', 'text' => 'Domain saved (' . $res['domain'] . '). Complete one verification step below and click "Verify Domain & Unlock API Key".'];
+					$_SESSION["product_purchase_response"] = "Domain saved! Complete verification below to unlock your API Key.";
+				}
+			} else {
+				$_SESSION["api_domain_notice"] = ['type' => 'danger', 'text' => $res['error'] ?? 'Could not save domain.'];
+				$_SESSION["product_purchase_response"] = "Error: " . ($res['error'] ?? 'Could not save domain.');
+			}
+		}
+		header("Location: " . strtok((string)($_SERVER["REQUEST_URI"] ?? '/web/APIDocs.php'), '#') . "#authentication");
+		exit();
+	}
+}
+
+if (isset($_POST["verify_api_domain"])) {
+	if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+	if ($is_business_acct && $is_dev_api_allowed) {
+		$uid = (int)$get_logged_user_details["id"];
+		$vid = (int)$get_logged_user_details["vendor_id"];
+		if (function_exists('bc_is_rate_limited') && bc_is_rate_limited('api_domain_verify', $vid . ':' . $uid, 12, 300)) {
+			$_SESSION["api_domain_notice"] = ['type' => 'danger', 'text' => 'Too many verification checks. Please wait a few minutes and try again.'];
+			$_SESSION["product_purchase_response"] = "Too many verification attempts. Please wait a few minutes.";
+		} elseif (function_exists('bc_api_domain_verify_now')) {
+			$method = trim((string)($_POST['verify_method'] ?? 'auto'));
+			$res = bc_api_domain_verify_now($uid, $vid, $method);
+			if (!empty($res['ok'])) {
+				$_SESSION["api_domain_notice"] = ['type' => 'success', 'text' => 'Domain ' . $res['domain'] . ' verified! Your Private API Key is now unlocked.'];
+				$_SESSION["product_purchase_response"] = "Domain verified! Your Private API Key is now unlocked.";
+			} else {
+				$_SESSION["api_domain_notice"] = ['type' => 'danger', 'text' => $res['error'] ?? 'Domain verification failed.'];
+				$_SESSION["product_purchase_response"] = $res['error'] ?? 'Domain verification failed.';
+			}
+		}
+		header("Location: " . strtok((string)($_SERVER["REQUEST_URI"] ?? '/web/APIDocs.php'), '#') . "#authentication");
 		exit();
 	}
 }
 
 if (isset($_POST["generate-apikey"])) {
 	if (function_exists('bc_validate_csrf')) bc_validate_csrf();
-	$can_dev_api = $is_business_acct
-		&& (int)($get_logged_user_details['api_status'] ?? 0) === 1
-		&& (!function_exists('bc_fintech_developer_api_allowed') || bc_fintech_developer_api_allowed($get_logged_user_details));
-	if ($can_dev_api) {
-		$api_key = bin2hex(random_bytes(32));
-		mysqli_query($connection_server, "UPDATE sas_users SET api_key='$api_key', api_key_created_at=NOW(), api_key_expires_at=DATE_ADD(NOW(), INTERVAL 60 DAY) WHERE id='" . (int)$get_logged_user_details["id"] . "'");
+	if ($is_api_key_unlocked) {
+		$uid = (int)$get_logged_user_details["id"];
+		$vid = (int)$get_logged_user_details["vendor_id"];
+		if (function_exists('bc_api_key_rotate_user')) {
+			$biz_days = defined('BC_API_KEY_BUSINESS_DAYS') ? (int)BC_API_KEY_BUSINESS_DAYS : 60;
+			bc_api_key_rotate_user($uid, $vid, $biz_days);
+		} else {
+			$api_key = bin2hex(random_bytes(32));
+			mysqli_query($connection_server, "UPDATE sas_users SET api_key='$api_key', api_key_created_at=NOW(), api_key_expires_at=DATE_ADD(NOW(), INTERVAL 60 DAY) WHERE id='$uid'");
+		}
+		$_SESSION["api_domain_notice"] = ['type' => 'success', 'text' => 'API Key regenerated successfully.'];
 		$_SESSION["product_purchase_response"] = "API Key Regenerated Successfully!";
-		header("Location: " . $_SERVER["REQUEST_URI"]);
+		header("Location: " . strtok((string)($_SERVER["REQUEST_URI"] ?? '/web/APIDocs.php'), '#') . "#authentication");
 		exit();
 	}
 }
@@ -421,15 +468,15 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 			<!-- Main Content -->
 			<div class="col-lg-9">
 
-				<?php if(isset($get_logged_user_details) && $is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1 && empty($get_logged_user_details['api_domain'])): ?>
-				<div class="alert alert-danger border-0 shadow-sm rounded-4 mb-4 p-4 d-flex align-items-center">
-					<div class="bg-danger bg-opacity-10 text-danger rounded-circle p-3 me-3">
-						<i class="bi bi-exclamation-triangle-fill fs-3"></i>
+				<?php if(isset($get_logged_user_details) && $is_business_acct && $is_dev_api_allowed && !$is_domain_verified): ?>
+				<div class="alert alert-warning border-0 shadow-sm rounded-4 mb-4 p-4 d-flex align-items-center">
+					<div class="bg-warning bg-opacity-25 text-dark rounded-circle p-3 me-3">
+						<i class="bi bi-shield-lock-fill fs-3"></i>
 					</div>
 					<div>
-						<h5 class="fw-bold mb-1">Action Required: API Whitelist Missing</h5>
-						<p class="mb-2 opacity-75">Your API will cease to function unless you update your domain name in the API settings below.</p>
-						<a href="#authentication" class="btn btn-danger btn-sm rounded-pill px-4 fw-bold">Update Domain Now</a>
+						<h5 class="fw-bold mb-1">Step Required: Verify Your Domain to Unlock API Key</h5>
+						<p class="mb-2 opacity-75">Your Business KYB is approved. Add and verify your business domain name below to unlock and activate your Private API Key.</p>
+						<a href="#authentication" class="btn btn-dark btn-sm rounded-pill px-4 fw-bold">Verify Domain Now</a>
 					</div>
 				</div>
 				<?php endif; ?>
@@ -440,11 +487,29 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 						<h3 class="fw-bold section-title">Authentication</h3>
 						<p>To access our endpoints, every request must include your <code>api_key</code>. This key acts as your identity and authorization token.</p>
 
+						<?php
+							$api_domain_notice = $_SESSION['api_domain_notice'] ?? null;
+							unset($_SESSION['api_domain_notice']);
+							if (is_array($api_domain_notice) && !empty($api_domain_notice['text'])):
+								$notice_cls = in_array($api_domain_notice['type'] ?? '', ['success', 'danger', 'warning', 'info'], true) ? $api_domain_notice['type'] : 'info';
+						?>
+							<div class="alert alert-<?php echo $notice_cls; ?> rounded-4 border-0 shadow-sm mt-3 mb-3" role="alert">
+								<?php echo htmlspecialchars((string)$api_domain_notice['text'], ENT_QUOTES, 'UTF-8'); ?>
+							</div>
+						<?php endif; ?>
+
 						<?php if (isset($get_logged_user_details)) { ?>
-							<?php if ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1 && (!function_exists('bc_fintech_developer_api_allowed') || bc_fintech_developer_api_allowed($get_logged_user_details))) { ?>
+							<?php
+								$cur_domain = trim((string)($get_logged_user_details['api_domain'] ?? ''));
+								$cur_token  = trim((string)($get_logged_user_details['api_domain_token'] ?? ''));
+							?>
+							<?php if ($is_api_key_unlocked) { ?>
 								<div class="bg-primary bg-opacity-10 p-4 rounded-4 border border-primary border-opacity-25 mt-4">
-									<div class="d-flex justify-content-between align-items-center mb-3">
-										<label class="small fw-bold text-muted text-uppercase">Your Private API Key</label>
+									<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+										<div class="d-flex align-items-center gap-2">
+											<label class="small fw-bold text-muted text-uppercase mb-0">Your Private API Key</label>
+											<span class="badge bg-success rounded-pill px-3 py-1"><i class="bi bi-patch-check-fill me-1"></i>Domain Verified</span>
+										</div>
 										<form method="post">
 											<?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
 											<button name="generate-apikey" class="btn btn-link btn-sm text-danger text-decoration-none fw-bold" onclick="return confirm('Regenerate API Key? Your existing integrations will stop working.')">
@@ -453,30 +518,112 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 										</form>
 									</div>
 									<div class="input-group mb-3 shadow-sm">
-										<input type="text" value="<?php echo $get_logged_user_details["api_key"]; ?>" class="form-control border-0 bg-white fw-bold py-3" readonly id="apiKeyInput">
-										<button class="btn btn-primary px-4" onclick="copyText('API Key copied', '<?php echo $get_logged_user_details['api_key']; ?>')">
+										<input type="text" value="<?php echo htmlspecialchars((string)($get_logged_user_details["api_key"] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" class="form-control border-0 bg-white fw-bold py-3" readonly id="apiKeyInput">
+										<button type="button" class="btn btn-primary px-4" onclick="copyText('API Key copied', document.getElementById('apiKeyInput').value)">
 											<i class="bi bi-clipboard me-2"></i> Copy
 										</button>
 									</div>
 
 									<form method="post" class="mt-4 pt-4 border-top">
 										<?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
-										<label class="small fw-bold text-muted text-uppercase mb-2">Whitelisted Domain Name</label>
+										<label class="small fw-bold text-muted text-uppercase mb-2">Verified Whitelisted Domain Name</label>
 										<div class="input-group shadow-sm mb-2">
 											<span class="input-group-text bg-white border-0"><i class="bi bi-globe"></i></span>
-											<input type="text" name="api_domain" value="<?php echo $get_logged_user_details["api_domain"]; ?>" class="form-control border-0 bg-white py-2" placeholder="e.g. yoursite.com" required>
-											<button name="update-domain" class="btn btn-dark px-4 fw-bold">Update Domain</button>
+											<input type="text" name="api_domain" value="<?php echo htmlspecialchars($cur_domain, ENT_QUOTES, 'UTF-8'); ?>" class="form-control border-0 bg-white py-2" placeholder="e.g. yoursite.com" required>
+											<button name="update-domain" class="btn btn-dark px-4 fw-bold" onclick="return confirm('Changing to a new domain will require domain verification before your API key works again. Continue?')">Update Domain</button>
 										</div>
-										<p class="small text-muted mb-0">API requests will only be accepted from this domain.</p>
+										<p class="small text-muted mb-0">API requests are authorized from <strong><?php echo htmlspecialchars($cur_domain, ENT_QUOTES, 'UTF-8'); ?></strong>. Updating to a different domain requires re-verification.</p>
 									</form>
 
 									<p class="text-danger small mt-4 mb-0"><i class="bi bi-exclamation-triangle-fill"></i> Security Tip: Never share this key or push it to public repositories.</p>
+								</div>
+							<?php } elseif ($is_business_acct && $is_dev_api_allowed && !$is_domain_verified) { ?>
+								<div class="bg-light p-4 rounded-4 border mt-4">
+									<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+										<div>
+											<span class="badge bg-success bg-opacity-10 text-success rounded-pill px-3 py-2 me-2"><i class="bi bi-check-circle-fill me-1"></i>1. KYC &amp; KYB Approved</span>
+											<span class="badge bg-warning bg-opacity-25 text-dark rounded-pill px-3 py-2"><i class="bi bi-globe me-1"></i>2. Domain Verification Required</span>
+										</div>
+										<span class="badge bg-secondary rounded-pill px-3 py-2"><i class="bi bi-lock-fill me-1"></i>API Key Locked</span>
+									</div>
+
+									<h5 class="fw-bold mb-1">Verify Your Business Domain to Unlock Your API Key</h5>
+									<p class="text-muted small mb-4">Enter your business domain name, publish the verification record via DNS TXT or HTTPS file, and verify to activate your Private API Key.</p>
+
+									<form method="post" class="mb-4">
+										<?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+										<label class="small fw-bold text-muted text-uppercase mb-2">Step A — Enter Your Business Domain</label>
+										<div class="input-group shadow-sm">
+											<span class="input-group-text bg-white border-0"><i class="bi bi-globe"></i></span>
+											<input type="text" name="api_domain" value="<?php echo htmlspecialchars($cur_domain, ENT_QUOTES, 'UTF-8'); ?>" class="form-control border-0 bg-white py-2" placeholder="e.g. yourbusiness.com" required>
+											<button name="submit_api_domain" class="btn btn-primary px-4 fw-bold">
+												<?php echo ($cur_domain !== '' && $cur_token !== '') ? 'Update Domain' : 'Generate Verification Token'; ?>
+											</button>
+										</div>
+										<div class="form-text">Enter a domain you control (without <code>https://</code> or path).</div>
+									</form>
+
+									<?php if ($cur_domain !== '' && $cur_token !== ''): ?>
+										<?php
+											$txt_host = '_api-verification.' . $cur_domain;
+											$txt_val  = 'vtu-api-verify=' . $cur_token;
+											$wk_url   = 'https://' . $cur_domain . '/.well-known/vtu-api-verify.txt';
+										?>
+										<div class="bg-white p-4 rounded-4 border shadow-sm">
+											<label class="small fw-bold text-muted text-uppercase mb-3 d-block">Step B — Prove Ownership of <code><?php echo htmlspecialchars($cur_domain, ENT_QUOTES, 'UTF-8'); ?></code> (Choose Either Method)</label>
+
+											<div class="row g-3 mb-4">
+												<div class="col-md-6">
+													<div class="p-3 rounded-3 border h-100 bg-light">
+														<div class="fw-bold small mb-2"><i class="bi bi-diagram-3 text-primary me-1"></i> Option 1: DNS TXT Record</div>
+														<div class="small text-muted mb-1">Host / Name:</div>
+														<div class="input-group input-group-sm mb-2">
+															<input type="text" class="form-control bg-white font-monospace" readonly id="dnsTxtHost" value="<?php echo htmlspecialchars($txt_host, ENT_QUOTES, 'UTF-8'); ?>">
+															<button type="button" class="btn btn-outline-secondary" onclick="copyText('TXT host copied', document.getElementById('dnsTxtHost').value)"><i class="bi bi-clipboard"></i></button>
+														</div>
+														<div class="small text-muted mb-1">TXT Value:</div>
+														<div class="input-group input-group-sm">
+															<input type="text" class="form-control bg-white font-monospace" readonly id="dnsTxtVal" value="<?php echo htmlspecialchars($txt_val, ENT_QUOTES, 'UTF-8'); ?>">
+															<button type="button" class="btn btn-outline-secondary" onclick="copyText('TXT value copied', document.getElementById('dnsTxtVal').value)"><i class="bi bi-clipboard"></i></button>
+														</div>
+														<div class="text-muted mt-2" style="font-size:11px;">Type: <code>TXT</code> (you may also place the TXT record on root <code><?php echo htmlspecialchars($cur_domain, ENT_QUOTES, 'UTF-8'); ?></code>).</div>
+													</div>
+												</div>
+
+												<div class="col-md-6">
+													<div class="p-3 rounded-3 border h-100 bg-light">
+														<div class="fw-bold small mb-2"><i class="bi bi-file-earmark-check text-primary me-1"></i> Option 2: HTTPS Verification File</div>
+														<div class="small text-muted mb-1">Upload a plain-text file at:</div>
+														<div class="small font-monospace text-break bg-white p-2 rounded border mb-2"><?php echo htmlspecialchars($wk_url, ENT_QUOTES, 'UTF-8'); ?></div>
+														<div class="small text-muted mb-1">File contents:</div>
+														<div class="d-flex gap-2">
+															<button type="button" class="btn btn-outline-secondary btn-sm" onclick="copyText('File token copied', document.getElementById('dnsTxtVal').value)">
+																<i class="bi bi-clipboard me-1"></i> Copy Content
+															</button>
+															<button type="button" class="btn btn-outline-primary btn-sm" onclick="downloadVerifyFile(document.getElementById('dnsTxtVal').value)">
+																<i class="bi bi-download me-1"></i> Download .txt
+															</button>
+														</div>
+													</div>
+												</div>
+											</div>
+
+											<form method="post" class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-3 border-top">
+												<?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+												<input type="hidden" name="verify_method" value="auto">
+												<span class="small text-muted"><i class="bi bi-info-circle me-1"></i>Once published, click Verify to unlock your API Key immediately.</span>
+												<button name="verify_api_domain" class="btn btn-success rounded-pill px-4 fw-bold">
+													<i class="bi bi-patch-check me-1"></i> Verify Domain &amp; Unlock API Key
+												</button>
+											</form>
+										</div>
+									<?php endif; ?>
 								</div>
 							<?php } else { ?>
 								<div class="bg-light p-5 rounded-4 text-center mt-4 border">
 									<i class="bi bi-lock display-4 text-primary mb-3"></i>
 									<h5 class="fw-bold">Business API Access Disabled</h5>
-									<p class="text-muted small mb-4">Your account is registered as a Business account, but API key access is currently paused by an administrator or pending activation.</p>
+									<p class="text-muted small mb-4">Your domain is verified, but API key access is currently paused by an administrator.</p>
 									<div class="alert alert-warning py-2 mb-0 rounded-pill px-4 d-inline-block fw-bold small"><i class="bi bi-info-circle me-1"></i> Contact Support or Administrator to enable your API access.</div>
 								</div>
 							<?php } ?>
@@ -511,7 +658,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 							<form id="test-profile-form" onsubmit="runTest(event, '/web/api/profile.php', 'test-profile-form', 'test-profile-res')">
 								<div class="row g-3">
 									<div class="col-md-10">
-										<input type="text" name="api_key" class="form-control" placeholder="Paste your API Key here" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" placeholder="Paste your API Key here" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-2">
 										<button type="submit" class="btn btn-test w-100">Fetch</button>
@@ -552,7 +699,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 							<form id="test-vb-form" onsubmit="runTest(event, '/web/api/virtual-banks.php', 'test-vb-form', 'test-vb-res')">
 								<div class="row g-3">
 									<div class="col-md-10">
-										<input type="text" name="api_key" class="form-control" placeholder="Paste your API Key here" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" placeholder="Paste your API Key here" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-2">
 										<button type="submit" class="btn btn-test w-100">Fetch Banks</button>
@@ -683,7 +830,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 							<form id="test-plans-form" onsubmit="runTest(event, '/web/api/data-plans.php', 'test-plans-form', 'test-plans-res')">
 								<div class="row g-3">
 									<div class="col-md-10">
-										<input type="text" name="api_key" class="form-control" placeholder="Paste your API Key here" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" placeholder="Paste your API Key here" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-2">
 										<button type="submit" class="btn btn-test w-100">Fetch</button>
@@ -728,7 +875,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Network</label>
@@ -790,7 +937,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-4">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-4">
 										<label class="small fw-bold">Action</label>
@@ -848,7 +995,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Network</label>
@@ -919,7 +1066,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Provider Type</label>
@@ -981,7 +1128,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Disco Provider</label>
@@ -1050,7 +1197,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-3">
 										<label class="small fw-bold">Exam Type</label>
@@ -1112,7 +1259,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Network</label>
@@ -1179,7 +1326,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Provider</label>
@@ -1302,7 +1449,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Network</label>
@@ -1522,7 +1669,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-12">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-12">
 										<label class="small fw-bold">Your Prompt</label>
@@ -1744,7 +1891,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<div class="row g-3">
 									<div class="col-md-6">
 										<label class="small fw-bold">API Key</label>
-										<input type="text" name="api_key" class="form-control" required value="<?php echo ($is_business_acct && (int)($get_logged_user_details['api_status'] ?? 0) === 1) ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
+										<input type="text" name="api_key" class="form-control" required value="<?php echo $is_api_key_unlocked ? htmlspecialchars((string)($get_logged_user_details['api_key'] ?? ''), ENT_QUOTES, 'UTF-8') : ''; ?>">
 									</div>
 									<div class="col-md-6">
 										<label class="small fw-bold">Transaction Reference</label>
@@ -1866,6 +2013,18 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 			navigator.clipboard.writeText(text).then(() => {
 				alert(msg);
 			});
+		}
+
+		function downloadVerifyFile(content) {
+			const blob = new Blob([content + "\n"], { type: "text/plain;charset=utf-8" });
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement("a");
+			a.href = url;
+			a.download = "vtu-api-verify.txt";
+			document.body.appendChild(a);
+			a.click();
+			document.body.removeChild(a);
+			URL.revokeObjectURL(url);
 		}
 	</script>
 </body>

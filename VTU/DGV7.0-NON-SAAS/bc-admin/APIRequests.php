@@ -52,8 +52,11 @@ if (isset($_GET["approve"])) {
 	if ($get_req) {
 		$uid = $get_req['user_id'];
 		$domain = $get_req['api_domain'];
+		$domain_verif_sql = (!empty(trim((string)$domain)) && function_exists('bc_fintech_schema_ready') && bc_fintech_schema_ready())
+			? ", api_domain_verified='1', api_domain_verified_at=NOW()"
+			: "";
 		// Upgrade user to level 3 (Business) and status 1
-		mysqli_query($connection_server, "UPDATE sas_users SET account_level='3', account_type='business', api_status='1', status='1', api_domain='$domain' WHERE id='$uid' AND vendor_id='" . $get_logged_admin_details["id"] . "'");
+		mysqli_query($connection_server, "UPDATE sas_users SET account_level='3', account_type='business', api_status='1', status='1', api_domain='$domain'{$domain_verif_sql} WHERE id='$uid' AND vendor_id='" . $get_logged_admin_details["id"] . "'");
 		if (function_exists('bc_api_key_rotate_user')) {
 			$biz_days = defined('BC_API_KEY_BUSINESS_DAYS') ? (int)BC_API_KEY_BUSINESS_DAYS : 60;
 			bc_api_key_rotate_user((int)$uid, (int)$get_logged_admin_details["id"], $biz_days);

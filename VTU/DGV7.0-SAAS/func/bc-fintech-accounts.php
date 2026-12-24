@@ -920,3 +920,296 @@ if (!function_exists('bc_fintech_marketing_partition')) {
         return ['live' => $live, 'soon' => $soon];
     }
 }
+
+// ─────────────────────── Developer API Domain Verification ───────────────────────
+
+if (!function_exists('bc_api_domain_normalize')) {
+    /**
+     * Normalizes a merchant API domain input (strips scheme, www., port, path) and validates RFC hostname syntax.
+     * Rejects localhost / internal / reserved TLDs in production.
+     */
+    function bc_api_domain_normalize($raw, $allow_test_domains = false) {
+        if (!is_string($raw)) return '';
+        $d = strtolower(trim($raw));
+        if ($d === '') return '';
+        $d = preg_replace('/^[a-z][a-z0-9+\-.]*:\/\//i', '', $d);
+        $d = explode('/', $d, 2)[0];
+        $d = explode('?', $d, 2)[0];
+        $d = explode('#', $d, 2)[0];
+        $d = explode(':', $d, 2)[0];
+        $d = preg_replace('/^www\./i', '', $d);
+        $d = rtrim($d, '.');
+        if ($d === '' || strlen($d) > 253) return '';
+        if (!preg_match('/\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z/D', $d)) {
+            return '';
+        }
+        if (!$allow_test_domains && preg_match('/\.(?:localhost|local|internal|arpa|invalid|test|example)\z/D', $d)) {
+            return '';
+        }
+        return $d;
+    }
+}
+
+if (!function_exists('bc_api_domain_is_business')) {
+    /** True when the user is a Business account (explicit business tier, KYB approved, or legacy level 3). */
+    function bc_api_domain_is_business($user) {
+        if (!is_array($user) || empty($user)) return false;
+        if (function_exists('bc_fintech_account_type')) {
+            $tier = bc_fintech_account_type($user);
+            if ($tier === 'business') return true;
+            if ($tier === 'personal') return false;
+        }
+        return ((int)($user['account_level'] ?? 1) === 3) || ((int)($user['kyb_status'] ?? 0) === 2);
+    }
+}
+
+if (!function_exists('bc_api_domain_is_verified')) {
+    /**
+     * True when the Business user's API domain is verified.
+     * Legacy merchants who already had api_status=1 + a valid api_domain before domain verification
+     * columns were introduced (no token/verification timestamp yet) remain honored seamlessly.
+     */
+    function bc_api_domain_is_verified($user) {
+        if (!bc_api_domain_is_business($user)) return false;
+        $domain = bc_api_domain_normalize((string)($user['api_domain'] ?? ''), true);
+        if ($domain === '') return false;
+        if ((int)($user['api_domain_verified'] ?? 0) === 1) return true;
+        if ((int)($user['api_status'] ?? 0) === 1
+            && empty($user['api_domain_token'])
+            && empty($user['api_domain_verified_at'])) {
+            return true;
+        }
+        return false;
+    }
+}
+
+if (!function_exists('bc_api_domain_begin_verification')) {
+    /**
+     * Saves a merchant's normalized domain and generates (or preserves) a DNS/HTTPS verification token.
+     * Changing to a new unverified domain resets verification and locks API access until verified.
+     */
+    function bc_api_domain_begin_verification($user_id, $vendor_id, $raw_domain, $allow_test_domains = false) {
+        global $connection_server;
+        $user_id = (int)$user_id;
+        $vendor_id = (int)$vendor_id;
+        if ($user_id <= 0 || $vendor_id <= 0 || !($connection_server instanceof mysqli)) {
+            return ['ok' => false, 'error' => 'Database unavailable.'];
+        }
+        if (function_exists('bc_fintech_schema_ready') && !bc_fintech_schema_ready()) {
+            return ['ok' => false, 'error' => 'Verification schema is not ready.'];
+        }
+
+        $domain = bc_api_domain_normalize((string)$raw_domain, $allow_test_domains);
+        if ($domain === '') {
+            return ['ok' => false, 'error' => 'Enter a valid public domain name (for example: yourbusiness.com).'];
+        }
+
+        $q = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE id='$user_id' AND vendor_id='$vendor_id' LIMIT 1");
+        $user = ($q && mysqli_num_rows($q) === 1) ? mysqli_fetch_assoc($q) : null;
+        if (!$user || (int)($user['status'] ?? 0) !== 1 || !empty($user['is_blocked'])) {
+            return ['ok' => false, 'error' => 'Account is not active.'];
+        }
+        if (!bc_api_domain_is_business($user)) {
+            return ['ok' => false, 'error' => 'Complete Business KYB approval before verifying an API domain.'];
+        }
+
+        $dom_esc = mysqli_real_escape_string($connection_server, $domain);
+        $dup = mysqli_query($connection_server, "SELECT id FROM sas_users WHERE vendor_id='$vendor_id' AND id!='$user_id' AND api_domain='$dom_esc' AND api_domain_verified=1 LIMIT 1");
+        if ($dup && mysqli_num_rows($dup) > 0) {
+            return ['ok' => false, 'error' => 'This domain is already verified on another account.'];
+        }
+
+        $current_domain = bc_api_domain_normalize((string)($user['api_domain'] ?? ''), true);
+        if ($current_domain === $domain && bc_api_domain_is_verified($user)) {
+            return [
+                'ok'               => true,
+                'already_verified' => true,
+                'domain'           => $domain,
+                'token'            => (string)($user['api_domain_token'] ?? ''),
+                'txt_host'         => '_api-verification.' . $domain,
+                'txt_value'        => 'vtu-api-verify=' . (string)($user['api_domain_token'] ?? ''),
+                'well_known_url'   => 'https://' . $domain . '/.well-known/vtu-api-verify.txt',
+            ];
+        }
+
+        $existing_tok = trim((string)($user['api_domain_token'] ?? ''));
+        $token = ($current_domain === $domain && preg_match('/\A[a-f0-9]{48}\z/', $existing_tok))
+            ? $existing_tok
+            : bin2hex(random_bytes(24));
+        $tok_esc = mysqli_real_escape_string($connection_server, $token);
+
+        // Changing to a new/unverified domain requires re-verification before API access/key use.
+        $ok = mysqli_query($connection_server, "UPDATE sas_users SET
+            api_domain='$dom_esc',
+            api_domain_verified=0,
+            api_domain_token='$tok_esc',
+            api_domain_verified_at=NULL,
+            api_status=2
+            WHERE id='$user_id' AND vendor_id='$vendor_id' LIMIT 1");
+        if (!$ok) {
+            return ['ok' => false, 'error' => 'Could not save domain verification request.'];
+        }
+
+        return [
+            'ok'               => true,
+            'already_verified' => false,
+            'domain'           => $domain,
+            'token'            => $token,
+            'txt_host'         => '_api-verification.' . $domain,
+            'txt_value'        => 'vtu-api-verify=' . $token,
+            'well_known_url'   => 'https://' . $domain . '/.well-known/vtu-api-verify.txt',
+        ];
+    }
+}
+
+if (!function_exists('bc_api_domain_verify_now')) {
+    /**
+     * Verifies ownership of the user's pending api_domain via DNS TXT or HTTPS .well-known file.
+     * Upon success, marks api_domain_verified=1, sets api_status=1, and ensures a Business api_key exists.
+     */
+    function bc_api_domain_verify_now($user_id, $vendor_id, $method = 'auto', $dns_lookup = null, $http_lookup = null, $allow_test_domains = false) {
+        global $connection_server;
+        $user_id = (int)$user_id;
+        $vendor_id = (int)$vendor_id;
+        if ($user_id <= 0 || $vendor_id <= 0 || !($connection_server instanceof mysqli)) {
+            return ['ok' => false, 'error' => 'Database unavailable.'];
+        }
+        if (function_exists('bc_fintech_schema_ready') && !bc_fintech_schema_ready()) {
+            return ['ok' => false, 'error' => 'Verification schema is not ready.'];
+        }
+
+        $q = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE id='$user_id' AND vendor_id='$vendor_id' LIMIT 1");
+        $user = ($q && mysqli_num_rows($q) === 1) ? mysqli_fetch_assoc($q) : null;
+        if (!$user || (int)($user['status'] ?? 0) !== 1 || !empty($user['is_blocked'])) {
+            return ['ok' => false, 'error' => 'Account is not active.'];
+        }
+        if (!bc_api_domain_is_business($user)) {
+            return ['ok' => false, 'error' => 'Complete Business KYB approval before verifying an API domain.'];
+        }
+        if ((int)($user['api_domain_verified'] ?? 0) === 1 && (int)($user['api_status'] ?? 0) !== 1) {
+            return ['ok' => false, 'error' => 'Your domain is already verified, but API access is currently paused by an administrator. Please contact support.'];
+        }
+
+        $domain = bc_api_domain_normalize((string)($user['api_domain'] ?? ''), $allow_test_domains);
+        $token = trim((string)($user['api_domain_token'] ?? ''));
+        if ($domain === '' || $token === '') {
+            return ['ok' => false, 'error' => 'Enter and save your domain name first to generate a verification token.'];
+        }
+
+        $dom_esc = mysqli_real_escape_string($connection_server, $domain);
+        $dup = mysqli_query($connection_server, "SELECT id FROM sas_users WHERE vendor_id='$vendor_id' AND id!='$user_id' AND api_domain='$dom_esc' AND api_domain_verified=1 LIMIT 1");
+        if ($dup && mysqli_num_rows($dup) > 0) {
+            return ['ok' => false, 'error' => 'This domain is already verified on another account.'];
+        }
+
+        $expected_txt = 'vtu-api-verify=' . $token;
+        $matched_method = '';
+        $method = in_array($method, ['auto', 'dns', 'http'], true) ? $method : 'auto';
+
+        // 1. DNS TXT check (_api-verification.<domain> or root <domain>)
+        if ($method === 'auto' || $method === 'dns') {
+            $hosts = ['_api-verification.' . $domain, $domain];
+            foreach ($hosts as $host) {
+                $records = is_callable($dns_lookup)
+                    ? $dns_lookup($host)
+                    : (@dns_get_record($host, DNS_TXT) ?: []);
+                if (!is_array($records)) continue;
+                foreach ($records as $rec) {
+                    $txt = is_array($rec) ? (string)($rec['txt'] ?? '') : (is_string($rec) ? $rec : '');
+                    $txt = trim($txt);
+                    if ($txt !== '' && (hash_equals($expected_txt, $txt) || hash_equals($token, $txt))) {
+                        $matched_method = 'dns';
+                        break 2;
+                    }
+                }
+            }
+        }
+
+        // 2. HTTPS well-known file check (https://<domain>/.well-known/vtu-api-verify.txt)
+        $http_note = '';
+        if ($matched_method === '' && ($method === 'auto' || $method === 'http')) {
+            $url = 'https://' . $domain . '/.well-known/vtu-api-verify.txt';
+            if (is_callable($http_lookup)) {
+                $body = $http_lookup($url);
+                if (is_string($body)) {
+                    $trimmed = trim($body);
+                    if (hash_equals($expected_txt, $trimmed) || hash_equals($token, $trimmed)) {
+                        $matched_method = 'http';
+                    }
+                }
+            } else {
+                // SSRF guard: ensure domain does not resolve to private/reserved IPs before fetching.
+                $resolved = @gethostbynamel($domain);
+                $safe_ips = is_array($resolved) && !empty($resolved);
+                if ($safe_ips) {
+                    foreach ($resolved as $ip) {
+                        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                            $safe_ips = false;
+                            break;
+                        }
+                    }
+                }
+                if (!$safe_ips) {
+                    $http_note = ' Domain DNS does not resolve to a public IPv4 address yet.';
+                } elseif (function_exists('curl_init')) {
+                    $ch = curl_init($url);
+                    curl_setopt_array($ch, [
+                        CURLOPT_RETURNTRANSFER => true,
+                        CURLOPT_FOLLOWLOCATION => false,
+                        CURLOPT_TIMEOUT        => 8,
+                        CURLOPT_CONNECTTIMEOUT => 5,
+                        CURLOPT_SSL_VERIFYPEER => true,
+                        CURLOPT_SSL_VERIFYHOST => 2,
+                        CURLOPT_USERAGENT      => 'DGV7-DomainVerify/1.0',
+                    ]);
+                    $body = curl_exec($ch);
+                    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    curl_close($ch);
+                    if ($code === 200 && is_string($body) && strlen($body) <= 4096) {
+                        $trimmed = trim($body);
+                        if (hash_equals($expected_txt, $trimmed) || hash_equals($token, $trimmed)) {
+                            $matched_method = 'http';
+                        }
+                    }
+                }
+            }
+        }
+
+        if ($matched_method === '') {
+            return [
+                'ok'    => false,
+                'error' => 'Domain verification record not found for ' . $domain . '. Add TXT record "' . $expected_txt . '" at _api-verification.' . $domain . ' or upload https://' . $domain . '/.well-known/vtu-api-verify.txt, then try again.' . $http_note,
+            ];
+        }
+
+        // Ensure a fresh Business API key is present if missing, expired, or still sealed as personal.
+        $cur_key = (string)($user['api_key'] ?? '');
+        $needs_key = ($cur_key === '')
+            || (strpos($cur_key, 'v1:') === 0)
+            || (function_exists('bc_api_key_is_expired') && bc_api_key_is_expired($user));
+        if ($needs_key) {
+            if (function_exists('bc_api_key_rotate_user')) {
+                $biz_days = defined('BC_API_KEY_BUSINESS_DAYS') ? (int)BC_API_KEY_BUSINESS_DAYS : 60;
+                bc_api_key_rotate_user($user_id, $vendor_id, $biz_days);
+            } else {
+                $new_key = bin2hex(random_bytes(32));
+                mysqli_query($connection_server, "UPDATE sas_users SET api_key='$new_key', api_key_created_at=NOW(), api_key_expires_at=DATE_ADD(NOW(), INTERVAL 60 DAY) WHERE id='$user_id' AND vendor_id='$vendor_id' LIMIT 1");
+            }
+        }
+
+        $ok = mysqli_query($connection_server, "UPDATE sas_users SET
+            api_domain_verified=1,
+            api_domain_verified_at=NOW(),
+            api_status=1
+            WHERE id='$user_id' AND vendor_id='$vendor_id' AND status=1 AND (is_blocked=0 OR is_blocked IS NULL) LIMIT 1");
+        if (!$ok) {
+            return ['ok' => false, 'error' => 'Verification succeeded but could not unlock API access. Please retry.'];
+        }
+
+        if (function_exists('bc_sec_audit')) {
+            bc_sec_audit($vendor_id, 'user', (string)($user['username'] ?? ''), 'api_domain_verified', $domain, 'method=' . $matched_method);
+        }
+
+        return ['ok' => true, 'domain' => $domain, 'method' => $matched_method];
+    }
+}

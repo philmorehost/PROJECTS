@@ -163,7 +163,7 @@ if (isset($_POST['kyb_decision'])) {
             ]);
         }
         $_SESSION['product_purchase_response'] = ($decision === 'approve')
-            ? 'Business account approved. App sessions for that account were revoked.'
+            ? 'Business account approved. App sessions were revoked. The user can now open Developer API Docs and verify their domain to unlock their API key.'
             : 'Business upgrade request rejected.';
     } else {
         $_SESSION['product_purchase_response'] = is_string($result) ? $result : 'The decision could not be saved.';
