@@ -78,6 +78,9 @@ function bc_action_policy_handle($platform,$actor) {
         if(!mysqli_query($connection_server,$sql))throw new RuntimeException('save');
         $q=mysqli_query($connection_server,"SELECT * FROM $store WHERE $where LIMIT 2");$r=$q?mysqli_fetch_assoc($q):null;
         if(!$r || mysqli_num_rows($q)!==1 || $r[$platform?'option_value':'setting_value']!==$value)throw new RuntimeException('unconfirmed');
+        if(!$platform && array_key_exists('pin_only_mode',$fresh) && ($inherit || isset($_POST['action_google']) || isset($_POST['action_email']))){
+            mysqli_query($connection_server,"UPDATE sas_vendors SET pin_only_mode=0 WHERE id=$id");
+        }
         if(!mysqli_commit($connection_server))throw new RuntimeException('commit');
     }catch(Throwable $e){if($begun)mysqli_rollback($connection_server);$reply(false,'Policy save could not be confirmed. Refresh before retrying.');}
     unset($_SESSION['bc_gauth_unlock'],$_SESSION['super_admin_options_cache']);

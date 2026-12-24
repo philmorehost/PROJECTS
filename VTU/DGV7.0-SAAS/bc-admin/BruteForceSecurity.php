@@ -236,10 +236,19 @@ bc_adm_head("Brute Force Security | " . ($get_all_super_admin_site_details["site
             <p class="text-muted">Sign out <strong>every</strong> customer, vendor and platform session — the website, both admin panels and the mobile apps (app tokens are revoked instantly). Use this after a security incident. You will stay signed in on this device only; everyone else must sign in again.</p>
             <form method="post" onsubmit="return (event.submitter && event.submitter.name === 'logout-all-sessions') ? confirm('This logs out ALL users everywhere including the mobile apps. Continue?') : true;">
               <?php echo function_exists('bc_csrf_field') ? bc_csrf_field() : ''; ?>
+              <?php
+                $bf_factor_required = true;
+                if (function_exists('bc_action_channels')) {
+                    try {
+                        $bf_ch = bc_action_channels('sas_vendors', $get_logged_admin_details);
+                        $bf_factor_required = !empty($bf_ch['google']) || !empty($bf_ch['email']);
+                    } catch (Throwable $e) { $bf_factor_required = true; }
+                }
+              ?>
               <div class="row g-3 align-items-end">
                 <div class="col-md-4"><label class="form-label small fw-bold text-muted">SECURITY PIN</label><input type="password" name="sec33_pin" class="form-control rounded-3" required></div>
-                <div class="col-md-4"><label class="form-label small fw-bold text-muted">AUTHENTICATOR CODE OR EMAIL OTP</label><input name="sec33_factor" class="form-control rounded-3" required placeholder="6-digit code"></div>
-                <div class="col-md-4"><button name="logout-all-sessions" class="btn btn-danger rounded-pill px-4 fw-bold w-100"><i class="bi bi-eject"></i> Logout ALL Sessions</button><button type="button" name="sec33_send_code" class="btn btn-outline-secondary rounded-pill px-4 fw-bold w-100 mt-2" formnovalidate>Email me a code instead</button></div>
+                <div class="col-md-4"><label class="form-label small fw-bold text-muted">AUTHENTICATOR CODE OR EMAIL OTP</label><input name="sec33_factor" class="form-control rounded-3" <?php echo $bf_factor_required ? 'required' : ''; ?> placeholder="<?php echo $bf_factor_required ? '6-digit code' : 'Optional (PIN-only mode)'; ?>"></div>
+                <div class="col-md-4"><button name="logout-all-sessions" class="btn btn-danger rounded-pill px-4 fw-bold w-100"><i class="bi bi-eject"></i> Logout ALL Sessions</button><?php if ($bf_factor_required): ?><button type="button" name="sec33_send_code" class="btn btn-outline-secondary rounded-pill px-4 fw-bold w-100 mt-2" formnovalidate>Email me a code instead</button><?php endif; ?></div>
               </div>
             </form>
           </div>

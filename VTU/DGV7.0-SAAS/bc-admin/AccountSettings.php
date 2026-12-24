@@ -1155,7 +1155,8 @@ if (isset($_POST["update-security-settings"])) {
 
     // (VoveID Identity Verification is configured in IdentityAPI.php, with the other KYC providers.)
 
-    $security_settings_saved = mysqli_query($connection_server, "UPDATE sas_vendors SET force_security_pin='$force_pin', reg_otp_enabled='$force_otp', trans_email_enabled='$force_email', login_otp_enabled='$login_otp', user_login_otp_enabled='$user_login_otp', force_google_sso='$force_sso', google_client_id='$google_id', smtp_host='$smtp_host', smtp_user='$smtp_user', smtp_pass='$smtp_pass', smtp_port='$smtp_port', smtp_sec='$smtp_sec', support_whatsapp='$support_whatsapp' WHERE id='" . $get_logged_admin_details["id"] . "'");
+    $pin_only_clear_sql = ($login_otp === 1 && array_key_exists('pin_only_mode', $get_logged_admin_details)) ? ", pin_only_mode=0" : "";
+    $security_settings_saved = mysqli_query($connection_server, "UPDATE sas_vendors SET force_security_pin='$force_pin', reg_otp_enabled='$force_otp', trans_email_enabled='$force_email', login_otp_enabled='$login_otp', user_login_otp_enabled='$user_login_otp', force_google_sso='$force_sso', google_client_id='$google_id', smtp_host='$smtp_host', smtp_user='$smtp_user', smtp_pass='$smtp_pass', smtp_port='$smtp_port', smtp_sec='$smtp_sec', support_whatsapp='$support_whatsapp'{$pin_only_clear_sql} WHERE id='" . $get_logged_admin_details["id"] . "'");
 
     if (!empty($new_pin)) {
         if (is_numeric($new_pin) && strlen($new_pin) == 4) {
@@ -2195,6 +2196,11 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
 
                 <!-- Security Tab -->
                 <div class="tab-pane fade" id="tab-security">
+                    <?php if (!empty($get_logged_admin_details['pin_only_mode'])): ?>
+                    <div class="alert alert-info rounded-4 mb-4">
+                        <i class="bi bi-shield-lock-fill me-2"></i><strong>Security PIN-Only Mode Active:</strong> Your account is currently configured to sign in, unlock settings, and complete transactions using your 4-digit Security PIN only. You may continue using PIN-only mode or optionally update your authentication settings below (for example, after configuring SMTP mail).
+                    </div>
+                    <?php endif; ?>
                     <?php bc_enrollment_policy_form(false, (int)$get_logged_admin_details['id']); ?>
                     <?php bc_action_policy_form(false,$get_logged_admin_details); bc_question_policy_form($get_logged_admin_details); ?>
                     <?php $bc_wallet_js_file = __DIR__ . '/../asset/bc-admin-wallet.js'; $bc_wallet_js_ver = is_file($bc_wallet_js_file) ? substr(hash_file('sha256', $bc_wallet_js_file), 0, 12) : '3'; ?>

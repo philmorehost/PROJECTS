@@ -20,6 +20,7 @@ function bc_enrollment_policy($vendor_id,$refresh=false) {
 }
 function bc_enrollment_reason($row,$role,$refresh=false) {
     if(!empty($row['force_password_change']))return 'PASSWORD_CHANGE_REQUIRED';
+    if($role==='vendor' && !empty($row['pin_only_mode']))return '';
     $p=bc_enrollment_policy($role==='vendor' ? (int)$row['id'] : (int)$row['vendor_id'],$refresh);
     if(!empty($p[$role]) && !bc_gauth_enrolled($row))return 'AUTHENTICATOR_SETUP_REQUIRED';
     return '';

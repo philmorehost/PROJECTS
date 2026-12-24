@@ -212,7 +212,7 @@ if ($connection_server) {
                         if (function_exists('bc_is_saas_edition') && bc_is_saas_edition()) {
                             // Shared request memo contains force_vendor_totp; no duplicate options read.
                             $sec33_force_totp = bc_enrollment_policy((int)$get_logged_admin_details['id'])['vendor'] ? '1' : '0';
-                            $sec33_admin_confined = ($sec33_force_totp === '1' && (string)($get_logged_admin_details['two_factor_type'] ?? 'none') !== 'totp');
+                            $sec33_admin_confined = ($sec33_force_totp === '1' && empty($get_logged_admin_details['pin_only_mode']) && (string)($get_logged_admin_details['two_factor_type'] ?? 'none') !== 'totp');
                             if (!empty($sec33_admin_confined)) {
                                 $sec33_script = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
                                 if ($sec33_script !== 'AccountSettings.php') {
