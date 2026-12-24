@@ -6567,6 +6567,9 @@ function generateOTP($length = 6) {
  * NULL / '' inherits the super-admin global default (force_bcadmin_login_otp).
  */
 function bc_admin_login_otp_required($vendor) {
+    if (is_array($vendor) && !empty($vendor['pin_only_mode'])) {
+        return false;
+    }
     $pref = is_array($vendor) ? ($vendor['login_otp_enabled'] ?? null) : $vendor;
     if ($pref !== null && $pref !== '') {
         return ((string)$pref === '1');

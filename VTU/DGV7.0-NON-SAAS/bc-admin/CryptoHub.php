@@ -10,6 +10,13 @@ include_once(__DIR__ . "/../func/bc-pricing-notifications.php");
 $vid = (int)$get_logged_admin_details['id'];
 $adminEmail = (string)($get_logged_admin_details['email'] ?? '');
 $activeAdminTab = in_array(($_GET['tab'] ?? 'desk'), ['desk', 'rates', 'logs'], true) ? $_GET['tab'] : 'desk';
+$crypto_factor_required = true;
+if (function_exists('bc_action_channels')) {
+    try {
+        $crypto_ch = bc_action_channels('sas_vendors', $get_logged_admin_details);
+        $crypto_factor_required = !empty($crypto_ch['google']) || !empty($crypto_ch['email']);
+    } catch (Throwable $e) { $crypto_factor_required = true; }
+}
 
 // §29: emailed step-up code sender for approvals.
 if (isset($_POST['send_stepup_code'])) {
@@ -537,7 +544,7 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                                         <input type="text" name="tx_hash" class="form-control form-control-sm font-monospace" placeholder="Admin payout TX hash (optional for internal)">
                                         <div class="d-flex gap-1">
                                             <input type="password" name="pin" class="form-control form-control-sm" maxlength="4" inputmode="numeric" placeholder="PIN" style="max-width:70px;" required>
-                                            <input type="text" name="otp_code" class="form-control form-control-sm" maxlength="6" inputmode="numeric" placeholder="2FA code" style="max-width:95px;" required>
+                                            <input type="text" name="otp_code" class="form-control form-control-sm" maxlength="6" inputmode="numeric" placeholder="<?php echo $crypto_factor_required ? '2FA code' : 'Optional'; ?>" style="max-width:95px;" <?php echo $crypto_factor_required ? 'required' : ''; ?>>
                                             <input type="hidden" name="totp_code" value="">
                                         </div>
                                         <div class="d-flex gap-1 mt-1">
@@ -629,7 +636,7 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                                         <input type="text" name="note" class="form-control form-control-sm" placeholder="Verification note (optional)">
                                         <div class="d-flex gap-1">
                                             <input type="password" name="pin" class="form-control form-control-sm" maxlength="4" inputmode="numeric" placeholder="PIN" style="max-width:70px;" required>
-                                            <input type="text" name="otp_code" class="form-control form-control-sm" maxlength="6" inputmode="numeric" placeholder="2FA code" style="max-width:95px;" required>
+                                            <input type="text" name="otp_code" class="form-control form-control-sm" maxlength="6" inputmode="numeric" placeholder="<?php echo $crypto_factor_required ? '2FA code' : 'Optional'; ?>" style="max-width:95px;" <?php echo $crypto_factor_required ? 'required' : ''; ?>>
                                             <input type="hidden" name="totp_code" value="">
                                         </div>
                                         <div class="d-flex flex-wrap gap-1 mt-1">
@@ -1041,7 +1048,7 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                                         <input type="hidden" name="reference" value="<?php echo htmlspecialchars((string)$row['reference'], ENT_QUOTES, 'UTF-8'); ?>">
                                         <div class="d-flex gap-1">
                                             <input type="password" name="pin" class="form-control form-control-sm" maxlength="4" inputmode="numeric" placeholder="PIN" style="font-size:0.65rem; max-width:70px;" required>
-                                            <input type="text" name="otp_code" class="form-control form-control-sm" maxlength="6" inputmode="numeric" placeholder="2FA code" style="font-size:0.65rem; max-width:90px;" required>
+                                            <input type="text" name="otp_code" class="form-control form-control-sm" maxlength="6" inputmode="numeric" placeholder="<?php echo $crypto_factor_required ? '2FA code' : 'Optional'; ?>" style="font-size:0.65rem; max-width:90px;" <?php echo $crypto_factor_required ? 'required' : ''; ?>>
                                             <input type="hidden" name="totp_code" value="">
                                         </div>
                                         <div class="d-flex gap-1">
@@ -1127,7 +1134,7 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                                             <input type="hidden" name="return_tab" value="logs">
                                             <div class="d-flex gap-1">
                                                 <input type="password" name="pin" class="form-control form-control-sm" maxlength="4" inputmode="numeric" placeholder="PIN" style="font-size:0.65rem; max-width:65px;" required>
-                                                <input type="text" name="otp_code" class="form-control form-control-sm" maxlength="6" inputmode="numeric" placeholder="2FA code" style="font-size:0.65rem; max-width:85px;" required>
+                                                <input type="text" name="otp_code" class="form-control form-control-sm" maxlength="6" inputmode="numeric" placeholder="<?php echo $crypto_factor_required ? '2FA code' : 'Optional'; ?>" style="font-size:0.65rem; max-width:85px;" <?php echo $crypto_factor_required ? 'required' : ''; ?>>
                                                 <input type="hidden" name="totp_code" value="">
                                             </div>
                                             <input type="text" name="reason" class="form-control form-control-sm" placeholder="Cancel &amp; refund reason" style="font-size:0.65rem;">

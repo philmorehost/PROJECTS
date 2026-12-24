@@ -176,7 +176,9 @@ if ($create_vendor_table) {
         "login_otp_enabled" => "TINYINT(1) NULL DEFAULT NULL",
         // END USER accounts: 1 requires OTP for this vendor; the platform policy
         // can require it for all vendors regardless of this value.
-        "user_login_otp_enabled" => "TINYINT(1) NULL DEFAULT NULL"
+        "user_login_otp_enabled" => "TINYINT(1) NULL DEFAULT NULL",
+        // 1 = Super admin enabled Security PIN-only recovery mode for this vendor.
+        "pin_only_mode" => "TINYINT(1) NOT NULL DEFAULT 0"
     ];
     $res = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendors");
     $existing = []; while ($res && ($r = mysqli_fetch_assoc($res))) $existing[] = $r['Field'];

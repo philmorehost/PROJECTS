@@ -40,7 +40,16 @@ bc_adm_head('Referral settlements',array('area'=>'admin')); bc_adm_sidebar(array
 <div class="col-md-6"><label class="form-label">Reverse original audit ID (leave blank for new confirmation)</label><input class="form-control" name="reverse_id" type="number" min="1"></div>
 <div class="col-12"><label><input type="checkbox" name="evidence_checked" value="1" required> I verified the settlement or reversal directly with the provider and checked this is not self-referral activity.</label></div>
 <div class="col-md-6"><label class="form-label">Security PIN</label><input type="password" name="pin" class="form-control" autocomplete="off" required></div>
-<div class="col-md-6"><label class="form-label">Authenticator / email code</label><input name="otp_code" class="form-control" inputmode="numeric" autocomplete="one-time-code" required></div>
-<div class="col-12"><button class="btn btn-outline-primary" name="send_stepup_code" value="1" formnovalidate>Email a verification code</button> <button class="btn btn-primary">Save settlement audit</button></div>
+<?php
+$ref_factor_required = true;
+if (function_exists('bc_action_channels')) {
+    try {
+        $ref_ch = bc_action_channels('sas_vendors', $get_logged_admin_details);
+        $ref_factor_required = !empty($ref_ch['google']) || !empty($ref_ch['email']);
+    } catch (Throwable $e) { $ref_factor_required = true; }
+}
+?>
+<div class="col-md-6"><label class="form-label">Authenticator / email code</label><input name="otp_code" class="form-control" inputmode="numeric" autocomplete="one-time-code" <?php echo $ref_factor_required ? 'required' : ''; ?> placeholder="<?php echo $ref_factor_required ? '' : 'Optional (PIN-only mode)'; ?>"></div>
+<div class="col-12"><?php if ($ref_factor_required): ?><button class="btn btn-outline-primary" name="send_stepup_code" value="1" formnovalidate>Email a verification code</button> <?php endif; ?><button class="btn btn-primary">Save settlement audit</button></div>
 </form></div></div><div class="card"><div class="card-body p-4"><h2 class="h5">Recent audit entries</h2><div class="table-responsive"><table class="table"><thead><tr><th>ID</th><th>Referred user ID</th><th>Reference</th><th>USD</th><th>State</th></tr></thead><tbody><?php foreach($rows as $r): ?><tr><td><?php echo (int)$r['id']; ?></td><td><?php echo (int)$r['referee_id']; ?></td><td><?php echo htmlspecialchars($r['provider_reference'],ENT_QUOTES,'UTF-8'); ?></td><td><?php echo number_format($r['usd_cents']/100,2); ?></td><td><?php echo htmlspecialchars($r['state'],ENT_QUOTES,'UTF-8'); ?></td></tr><?php endforeach; ?></tbody></table></div></div></div></section>
 <?php bc_adm_foot(array('area'=>'admin')); ?>

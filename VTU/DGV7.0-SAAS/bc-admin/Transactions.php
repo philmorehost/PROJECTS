@@ -503,7 +503,16 @@ bc_adm_head("Users Transaction | " . ($get_all_super_admin_site_details["site_ti
         <input type="hidden" name="requery" value="<?php echo htmlspecialchars((string)$_GET['review_requery'], ENT_QUOTES, 'UTF-8'); ?>">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['bc_admin_transactions_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
         <label>Security PIN <input type="password" name="pin" inputmode="numeric" required autocomplete="off"></label>
-        <label>Authenticator / verification code <input name="otp_code" inputmode="numeric" required autocomplete="one-time-code"></label>
+        <?php
+        $tx_factor_required = true;
+        if (function_exists('bc_action_channels')) {
+            try {
+                $tx_ch = bc_action_channels('sas_vendors', $get_logged_admin_details);
+                $tx_factor_required = !empty($tx_ch['google']) || !empty($tx_ch['email']);
+            } catch (Throwable $e) { $tx_factor_required = true; }
+        }
+        ?>
+        <label>Authenticator / verification code <input name="otp_code" inputmode="numeric" <?php echo $tx_factor_required ? 'required' : ''; ?> placeholder="<?php echo $tx_factor_required ? '' : 'Optional (PIN-only)'; ?>" autocomplete="one-time-code"></label>
         <button type="submit" class="btn btn-primary">Verify and requery</button>
       </form>
     </div>

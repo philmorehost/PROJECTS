@@ -586,6 +586,23 @@ function bc_ensure_user_login_otp_column(): bool {
     return $ready;
 }
 
+function bc_ensure_vendor_pin_only_column(): bool {
+    global $connection_server;
+    if (!$connection_server) return false;
+    static $ready = false;
+    if ($ready) return true;
+    $column = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendors LIKE 'pin_only_mode'");
+    if (!$column) {
+        return false;
+    }
+    if (mysqli_num_rows($column) === 0) {
+        @mysqli_query($connection_server, "ALTER TABLE sas_vendors ADD COLUMN pin_only_mode TINYINT(1) NOT NULL DEFAULT 0");
+        $column = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendors LIKE 'pin_only_mode'");
+    }
+    $ready = (bool)($column && mysqli_num_rows($column) > 0);
+    return $ready;
+}
+
 /**
  * Creates the tables backing OTPs and one-time impersonation links.
  * Called lazily so /web/api/* endpoints work even when the migrations page
@@ -659,6 +676,7 @@ function bc_ensure_security_tables(): void {
 
     // API-only hosts do not load bc-tables.php; repair the policy column independently.
     bc_ensure_user_login_otp_column();
+    bc_ensure_vendor_pin_only_column();
 
     // sas_users.email_verified is also written by /web/api/register.php, which reaches the DB
     // through bc-connect.php only - bc-tables.php (where the column is normally migrated) is

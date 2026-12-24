@@ -10,6 +10,9 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         bc_gauth_settings_gate($vendor_edit_scope, 'sas_super_admin', $get_logged_spadmin_details, array('gauth-unlock', 'gauth-lock', 'send_settings_code'));
     }
     $vendor_edit_unlocked = function_exists('bc_gauth_unlocked_until') && bc_gauth_unlocked_until($vendor_edit_scope) > 0;
+    if (function_exists('bc_ensure_vendor_pin_only_column')) {
+        bc_ensure_vendor_pin_only_column();
+    }
 
     $vendor_id_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags((string)($_GET["vendorID"] ?? "")))));
     $select_vendor = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id_number'");
@@ -319,12 +322,119 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 if (function_exists('bc_sec_audit')) {
                     bc_sec_audit(0, 'spadmin', (string)($get_logged_spadmin_details['email'] ?? ''), 'vendor_security_pin_cleared', 'vendor#' . (int)$vendor_id_number, 'Super admin cleared vendor security PIN for ' . (string)($target_vendor['email'] ?? ''));
                 }
-                $_SESSION["product_purchase_response"] = "Vendor Security PIN Cleared. Vendor will set a new PIN on next login.";
+        $_SESSION["product_purchase_response"] = "Vendor Security PIN Cleared. Vendor will set a new PIN on next login.";
             } else {
                 $_SESSION["product_purchase_response"] = "Could not clear Vendor Security PIN. Please try again.";
             }
         } else {
             $_SESSION["product_purchase_response"] = "Vendor Not Exists";
+        }
+        header("Location: ".$_SERVER["REQUEST_URI"]);
+        exit();
+    }
+
+    if($vendor_edit_unlocked && isset($_POST["enable-pin-only"])){
+        if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+        $pin_new = trim((string)($_POST["pin_only_new_pin"] ?? ""));
+        $pin_con = trim((string)($_POST["pin_only_con_pin"] ?? ""));
+        $check_vendor_details = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='".$vendor_id_number."' LIMIT 1");
+        if (!$check_vendor_details || mysqli_num_rows($check_vendor_details) !== 1) {
+            $_SESSION["product_purchase_response"] = "Vendor Not Exists";
+        } else {
+            $target_vendor = mysqli_fetch_assoc($check_vendor_details);
+            $has_existing_pin = !empty($target_vendor["security_pin"]);
+            $pin_err = "";
+            $pin_hash_to_set = null;
+            if ($pin_new !== "" || $pin_con !== "") {
+                if (!preg_match('/\A[0-9]{4}\z/D', $pin_new)) {
+                    $pin_err = "Security PIN must be exactly 4 digits.";
+                } elseif (!hash_equals($pin_new, $pin_con)) {
+                    $pin_err = "New & Confirm Security PIN do not match.";
+                } else {
+                    $pin_hash_to_set = password_hash($pin_new, PASSWORD_DEFAULT);
+                }
+            } elseif (!$has_existing_pin) {
+                $pin_err = "Enter and confirm a 4-digit Security PIN because this vendor has no Security PIN set yet.";
+            }
+
+            if ($pin_err !== "") {
+                $_SESSION["product_purchase_response"] = $pin_err;
+            } else {
+                $vid_int = (int)$vendor_id_number;
+                $pin_only_ready = function_exists('bc_ensure_vendor_pin_only_column') ? bc_ensure_vendor_pin_only_column() : false;
+                $pin_only_sql = $pin_only_ready ? ", pin_only_mode=1" : "";
+                $pin_sql = ($pin_hash_to_set !== null)
+                    ? ", security_pin='" . mysqli_real_escape_string($connection_server, $pin_hash_to_set) . "'"
+                    : "";
+                // Reset vendor security settings so bc-admin signs in, saves settings, and completes
+                // transactions using their 4-digit Security PIN only without waiting for Email OTP.
+                $upd_vendor = mysqli_query(
+                    $connection_server,
+                    "UPDATE sas_vendors SET login_otp_enabled='0', force_2fa=0, two_factor_type='none', totp_secret='', totp_last_step=0, force_google_sso=0, failed_login_count=0, last_failed_login=NULL, failed_pin_count=0, last_failed_pin=NULL{$pin_only_sql}{$pin_sql} WHERE id='$vid_int' LIMIT 1"
+                );
+                $pin_only_policy = '{"google":false,"email":false}';
+                $policy_esc = mysqli_real_escape_string($connection_server, $pin_only_policy);
+                $q_cnt = mysqli_query($connection_server, "SELECT COUNT(*) AS cnt FROM sas_settings WHERE vendor_id=$vid_int AND setting_name='action_security_channels'");
+                $r_cnt = $q_cnt ? mysqli_fetch_assoc($q_cnt) : null;
+                if ($r_cnt && (int)$r_cnt['cnt'] > 1) {
+                    $q_id_col = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_settings LIKE 'id'");
+                    if ($q_id_col && mysqli_num_rows($q_id_col) === 1) {
+                        $q_dup = mysqli_query($connection_server, "SELECT id FROM sas_settings WHERE vendor_id=$vid_int AND setting_name='action_security_channels' ORDER BY id DESC LIMIT 1");
+                        $keep = $q_dup ? mysqli_fetch_assoc($q_dup) : null;
+                        $keep_id = (int)($keep['id'] ?? 0);
+                        if ($keep_id > 0) mysqli_query($connection_server, "DELETE FROM sas_settings WHERE vendor_id=$vid_int AND setting_name='action_security_channels' AND id<>$keep_id");
+                    } else {
+                        mysqli_query($connection_server, "DELETE FROM sas_settings WHERE vendor_id=$vid_int AND setting_name='action_security_channels'");
+                    }
+                }
+                $q_exists = mysqli_query($connection_server, "SELECT setting_value FROM sas_settings WHERE vendor_id=$vid_int AND setting_name='action_security_channels' LIMIT 1");
+                if ($q_exists && mysqli_num_rows($q_exists) > 0) {
+                    $upd_policy = mysqli_query($connection_server, "UPDATE sas_settings SET setting_value='$policy_esc' WHERE vendor_id=$vid_int AND setting_name='action_security_channels'");
+                } else {
+                    $upd_policy = mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ($vid_int, 'action_security_channels', '$policy_esc')");
+                }
+
+                if ($upd_vendor && $upd_policy) {
+                    if (function_exists('bc_web_session_revoke_actor')) {
+                        bc_web_session_revoke_actor('admin', $vid_int, $vid_int, 'spadmin_pin_only_enabled');
+                    }
+                    if (function_exists('bc_sec_audit')) {
+                        bc_sec_audit(0, 'spadmin', (string)($get_logged_spadmin_details['email'] ?? ''), 'vendor_pin_only_enabled', 'vendor#' . $vid_int, 'Super admin enabled Security PIN-only mode and reset vendor security settings for ' . (string)($target_vendor['email'] ?? ''));
+                    }
+                    $_SESSION["product_purchase_response"] = "Security PIN-Only Mode Enabled! Vendor security settings were reset (Login OTP, Email OTP, Google Authenticator, and SSO disabled). The vendor can now access their console, settings, and transactions using their Security PIN only.";
+                } else {
+                    $_SESSION["product_purchase_response"] = "Could not enable Security PIN-Only mode. Please try again.";
+                }
+            }
+        }
+        header("Location: ".$_SERVER["REQUEST_URI"]);
+        exit();
+    }
+
+    if($vendor_edit_unlocked && isset($_POST["disable-pin-only"])){
+        if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+        $vid_int = (int)$vendor_id_number;
+        $check_vendor_details = mysqli_query($connection_server, "SELECT id, email FROM sas_vendors WHERE id='$vid_int' LIMIT 1");
+        if (!$check_vendor_details || mysqli_num_rows($check_vendor_details) !== 1) {
+            $_SESSION["product_purchase_response"] = "Vendor Not Exists";
+        } else {
+            $target_vendor = mysqli_fetch_assoc($check_vendor_details);
+            $pin_only_ready = function_exists('bc_ensure_vendor_pin_only_column') ? bc_ensure_vendor_pin_only_column() : false;
+            $pin_only_sql = $pin_only_ready ? ", pin_only_mode=0" : "";
+            $upd_vendor = mysqli_query($connection_server, "UPDATE sas_vendors SET login_otp_enabled=NULL{$pin_only_sql} WHERE id='$vid_int' LIMIT 1");
+            $q_exists = mysqli_query($connection_server, "SELECT setting_value FROM sas_settings WHERE vendor_id=$vid_int AND setting_name='action_security_channels' LIMIT 1");
+            $upd_policy = true;
+            if ($q_exists && mysqli_num_rows($q_exists) > 0) {
+                $upd_policy = mysqli_query($connection_server, "UPDATE sas_settings SET setting_value='' WHERE vendor_id=$vid_int AND setting_name='action_security_channels'");
+            }
+            if ($upd_vendor && $upd_policy) {
+                if (function_exists('bc_sec_audit')) {
+                    bc_sec_audit(0, 'spadmin', (string)($get_logged_spadmin_details['email'] ?? ''), 'vendor_pin_only_disabled', 'vendor#' . $vid_int, 'Super admin restored standard 2FA/Email OTP defaults for ' . (string)($target_vendor['email'] ?? ''));
+                }
+                $_SESSION["product_purchase_response"] = "Vendor restored to standard platform 2FA / Email OTP security policy.";
+            } else {
+                $_SESSION["product_purchase_response"] = "Could not restore standard security policy. Please try again.";
+            }
         }
         header("Location: ".$_SERVER["REQUEST_URI"]);
         exit();
@@ -714,6 +824,53 @@ bc_adm_head('', array("area" => "spadmin"));
                         <i class="bi bi-lightning-charge me-1"></i> Update AI Configuration
                     </button>
                 </form>
+            </div>
+        </div>
+
+        <?php
+            $target_channels = array('google' => true, 'email' => true);
+            if (function_exists('bc_action_channels') && !empty($get_vendor_details['id'])) {
+                try { $target_channels = bc_action_channels('sas_vendors', $get_vendor_details); } catch (Throwable $e) { $target_channels = array('google' => true, 'email' => true); }
+            }
+            $target_is_pin_only = !empty($get_vendor_details['pin_only_mode']) || (empty($target_channels['google']) && empty($target_channels['email']));
+        ?>
+        <div class="card shadow-sm border-0 rounded-4 overflow-hidden mb-4">
+            <div class="card-header bg-white py-3 border-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <h5 class="fw-bold mb-0 text-primary"><i class="bi bi-shield-lock-fill me-2"></i>Security PIN-Only Access &amp; Auth Reset</h5>
+                <?php if($target_is_pin_only): ?>
+                    <span class="badge bg-warning text-dark rounded-pill px-3 py-2">Security PIN-Only Active</span>
+                <?php else: ?>
+                    <span class="badge bg-success bg-opacity-10 text-success rounded-pill px-3 py-2">Standard 2FA / Email OTP Active</span>
+                <?php endif; ?>
+            </div>
+            <div class="card-body p-4">
+                <p class="small text-muted mb-3">
+                    Use this if the vendor is not receiving Email OTPs. Enabling <strong>Security PIN-Only Mode</strong> resets the vendor's Login OTP, Email OTP, Google Authenticator, and Google SSO settings so the vendor can sign in to <code>bc-admin</code>, save settings, and complete transactions using only their 4-digit Security PIN. The vendor can choose to update or re-enable other authentication methods later in Account Settings.
+                </p>
+                <form method="post" class="mb-3" onsubmit="return confirm('Reset this vendor\'s security settings and switch their admin account to Security PIN-Only mode?');">
+                    <?php echo function_exists('bc_csrf_field') ? bc_csrf_field() : ''; ?>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">SET / REPLACE 4-DIGIT SECURITY PIN <?php echo !empty($get_vendor_details['security_pin']) ? '(OPTIONAL — LEAVE BLANK TO KEEP CURRENT)' : '(REQUIRED)'; ?></label>
+                            <input name="pin_only_new_pin" type="password" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" autocomplete="new-password" placeholder="<?php echo !empty($get_vendor_details['security_pin']) ? 'Leave blank to keep existing PIN' : 'Enter 4-digit PIN'; ?>" class="form-control rounded-3" <?php echo empty($get_vendor_details['security_pin']) ? 'required' : ''; ?>/>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">CONFIRM SECURITY PIN</label>
+                            <input name="pin_only_con_pin" type="password" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" autocomplete="new-password" placeholder="<?php echo !empty($get_vendor_details['security_pin']) ? 'Repeat only if changing PIN' : 'Confirm 4-digit PIN'; ?>" class="form-control rounded-3" <?php echo empty($get_vendor_details['security_pin']) ? 'required' : ''; ?>/>
+                        </div>
+                    </div>
+                    <button name="enable-pin-only" type="submit" class="btn btn-primary mt-4 rounded-pill px-4 fw-bold">
+                        <i class="bi bi-unlock-fill me-1"></i> Reset Security Settings &amp; Allow Security PIN Only
+                    </button>
+                </form>
+                <?php if($target_is_pin_only): ?>
+                    <hr class="my-3">
+                    <form method="post" class="d-flex flex-wrap align-items-center justify-content-between gap-2 m-0">
+                        <?php echo function_exists('bc_csrf_field') ? bc_csrf_field() : ''; ?>
+                        <div class="small text-muted">Want to revert this vendor back to standard platform 2FA / Email OTP enforcement?</div>
+                        <button name="disable-pin-only" type="submit" class="btn btn-outline-secondary rounded-pill px-4 fw-bold" onclick="return confirm('Restore standard 2FA / Email OTP defaults for this vendor?');">Restore Standard 2FA / Email OTP</button>
+                    </form>
+                <?php endif; ?>
             </div>
         </div>
 

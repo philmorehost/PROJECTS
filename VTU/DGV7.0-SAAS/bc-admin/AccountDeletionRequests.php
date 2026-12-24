@@ -14,6 +14,13 @@ require_once(__DIR__ . "/../func/bc-account-deletion.php");
 // uses for account actions.
 $del_vendor_id = (int)$get_logged_admin_details["id"];
 $del_admin_name = (string)($get_logged_admin_details["email"] ?? ('admin#' . $del_vendor_id));
+$del_factor_required = true;
+if (function_exists('bc_action_channels')) {
+    try {
+        $del_ch = bc_action_channels('sas_vendors', $get_logged_admin_details);
+        $del_factor_required = !empty($del_ch['google']) || !empty($del_ch['email']);
+    } catch (Throwable $e) { $del_factor_required = true; }
+}
 
 $del_stepup_verify = function () use ($get_logged_admin_details) {
     if (function_exists('bc_validate_csrf')) bc_validate_csrf();
@@ -125,7 +132,7 @@ bc_adm_head("Account Deletion Requests | " . ($get_all_super_admin_site_details[
                                         <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
                                         <input type="hidden" name="request_id" value="<?php echo (int)$req['id']; ?>">
                                         <input type="password" name="sec_pin" class="form-control form-control-sm" placeholder="Security PIN" required style="max-width:130px;" autocomplete="off">
-                                        <input type="text" name="sec_factor" class="form-control form-control-sm" placeholder="Auth / email code" required style="max-width:150px;" autocomplete="one-time-code">
+                                        <input type="text" name="sec_factor" class="form-control form-control-sm" placeholder="<?php echo $del_factor_required ? 'Auth / email code' : 'Optional (PIN-only)'; ?>" <?php echo $del_factor_required ? 'required' : ''; ?> style="max-width:150px;" autocomplete="one-time-code">
                                         <button type="submit" name="del_decide" value="approve" class="btn btn-sm btn-danger">Approve &amp; Delete</button>
                                         <button type="submit" name="del_decide" value="reject" class="btn btn-sm btn-outline-secondary">Reject</button>
                                     </form>
@@ -159,7 +166,7 @@ bc_adm_head("Account Deletion Requests | " . ($get_all_super_admin_site_details[
                                         <input type="hidden" name="user_id" value="<?php echo (int)$u['id']; ?>">
                                         <input type="text" name="confirm_username" class="form-control form-control-sm" placeholder="Type username" required style="max-width:140px;" autocomplete="off">
                                         <input type="password" name="sec_pin" class="form-control form-control-sm" placeholder="Security PIN" required style="max-width:130px;" autocomplete="off">
-                                        <input type="text" name="sec_factor" class="form-control form-control-sm" placeholder="Auth / email code" required style="max-width:150px;" autocomplete="one-time-code">
+                                        <input type="text" name="sec_factor" class="form-control form-control-sm" placeholder="<?php echo $del_factor_required ? 'Auth / email code' : 'Optional (PIN-only)'; ?>" <?php echo $del_factor_required ? 'required' : ''; ?> style="max-width:150px;" autocomplete="one-time-code">
                                         <button type="submit" name="del_purge" value="1" class="btn btn-sm btn-dark">Permanently Delete</button>
                                     </form>
                                 </td>
