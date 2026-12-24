@@ -64,42 +64,45 @@ if ($select_vendor_table) {
                     $status_query = mysqli_query($connection_server, "SELECT * FROM $status_table WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='$network_key' && status='1'");
                     $status = mysqli_fetch_array($status_query);
 
-                    if ($status && !empty($status['api_id'])) {
-                        $api_id = $status['api_id'];
+                    if ($status) {
+                        $primary_api_id = (int)($status['api_id'] ?? 0);
+                        $apis_q = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && api_type='$type_key' && status='1' ORDER BY (id = '$primary_api_id') DESC, id ASC");
+                        if (!$apis_q || mysqli_num_rows($apis_q) === 0) continue;
 
-                        // Only use APIs that are active
-                        $api_check = mysqli_fetch_array(mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='$api_id' && api_type='$type_key' && status='1' LIMIT 1"));
-                        if (!$api_check) continue;
+                        while ($api_check = mysqli_fetch_assoc($apis_q)) {
+                            $api_id = (int)$api_check['id'];
 
-                        // Try all possible product names in sas_products table
-                        foreach ($product_names as $p_name) {
-                            $product_query = mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && product_name='$p_name' && status='1' LIMIT 1");
-                            $product = mysqli_fetch_array($product_query);
+                            // Try all possible product names in sas_products table
+                            foreach ($product_names as $p_name) {
+                                $product_query = mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && product_name='$p_name' && status='1' LIMIT 1");
+                                $product = mysqli_fetch_array($product_query);
 
-                            if ($product) {
-                                // Only fetch active plans (status = 1) with a valid price
-                                $price_query = mysqli_query($connection_server, "SELECT * FROM $price_table WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && api_id='$api_id' && product_id='".$product["id"]."' && status='1' && val_2 > 0");
+                                if ($product) {
+                                    // Only fetch active plans (status = 1) with a valid price
+                                    $price_query = mysqli_query($connection_server, "SELECT * FROM $price_table WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && api_id='$api_id' && product_id='".$product["id"]."' && status='1' && val_2 > 0");
 
-                                while ($plan_details = mysqli_fetch_assoc($price_query)) {
-                                    $data_type_label = ucwords(str_replace("-", " ", $type_key));
-                                    $base_amt = (float)$plan_details["val_2"];
-                                    $promo_res = function_exists('bc_promo_resolve_data_plan_price')
-                                        ? bc_promo_resolve_data_plan_price($connection_server, (int)$get_logged_user_details["vendor_id"], (string)$type_key, (string)$network_key, (string)$plan_details["val_1"], $base_amt, (int)$account_level, (int)$api_id)
-                                        : ['is_promo' => false, 'effective_price' => $base_amt, 'original_price' => $base_amt, 'expires_at' => null];
-                                    $eff_amt = !empty($promo_res['is_promo']) ? (string)$promo_res['effective_price'] : $plan_details["val_2"];
+                                    while ($plan_details = mysqli_fetch_assoc($price_query)) {
+                                        $data_type_label = ucwords(str_replace("-", " ", $type_key));
+                                        $base_amt = (float)$plan_details["val_2"];
+                                        $promo_res = function_exists('bc_promo_resolve_data_plan_price')
+                                            ? bc_promo_resolve_data_plan_price($connection_server, (int)$get_logged_user_details["vendor_id"], (string)$type_key, (string)$network_key, (string)$plan_details["val_1"], $base_amt, (int)$account_level, (int)$api_id)
+                                            : ['is_promo' => false, 'effective_price' => $base_amt, 'original_price' => $base_amt, 'expires_at' => null];
+                                        $eff_amt = !empty($promo_res['is_promo']) ? (string)$promo_res['effective_price'] : $plan_details["val_2"];
 
-                                    $plans_response["MOBILE_NETWORK"][$network_label][] = [
-                                        "ID" => $plan_details["val_1"] ?? '',
-                                        "PRODUCT_CODE" => $plan_details["val_1"],
-                                        "PRODUCT_NAME" => !empty($plan_details["val_4"]) ? $plan_details["val_4"] : str_replace("_", " ", $plan_details["val_1"]),
-                                        "DATA_TYPE" => $data_type_label,
-                                        "DATA_TYPE_CODE" => $type_key,
-                                        "AMOUNT" => $eff_amt,
-                                        "ORIGINAL_AMOUNT" => $plan_details["val_2"],
-                                        "IS_PROMO" => !empty($promo_res['is_promo']),
-                                        "PROMO_EXPIRES_AT" => $promo_res['expires_at'] ?? null,
-                                        "DURATION" => $plan_details["val_3"] . " Days"
-                                    ];
+                                        $plans_response["MOBILE_NETWORK"][$network_label][] = [
+                                            "ID" => $plan_details["val_1"] ?? '',
+                                            "API_ID" => $api_id,
+                                            "PRODUCT_CODE" => $plan_details["val_1"],
+                                            "PRODUCT_NAME" => !empty($plan_details["val_4"]) ? $plan_details["val_4"] : str_replace("_", " ", $plan_details["val_1"]),
+                                            "DATA_TYPE" => $data_type_label,
+                                            "DATA_TYPE_CODE" => $type_key,
+                                            "AMOUNT" => $eff_amt,
+                                            "ORIGINAL_AMOUNT" => $plan_details["val_2"],
+                                            "IS_PROMO" => !empty($promo_res['is_promo']),
+                                            "PROMO_EXPIRES_AT" => $promo_res['expires_at'] ?? null,
+                                            "DURATION" => $plan_details["val_3"] . " Days"
+                                        ];
+                                    }
                                 }
                             }
                         }

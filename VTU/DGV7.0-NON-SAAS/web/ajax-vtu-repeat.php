@@ -186,6 +186,7 @@ if ($api_type === 'airtime' && $prod_name !== '' && $target !== '' && $amount > 
     $_POST['phone-number'] = $target;
     $_POST['type'] = $api_type;
     $_POST['quantity'] = $plan_code;
+    $_POST['api-id'] = (string)(int)($tx['api_id'] ?? 0);
     include("func/data.php");
 } elseif ($api_type === 'cable' && $prod_name !== '' && $target !== '') {
     $pkg = $resolve_plan_code($tx['api_id'] ?? 0, $tx['product_id'] ?? 0, $amount, $desc_text, 'cable', $prod_name);

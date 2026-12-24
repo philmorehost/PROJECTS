@@ -136,7 +136,7 @@ if (!function_exists('bc_withdrawal_sale_sql_condition')) {
                 SELECT 1 FROM sas_transactions r
                 WHERE r.vendor_id = {$p}vendor_id
                   AND LOWER(r.username) = LOWER({$p}username)
-                  AND r.type_alternative LIKE '%refund%'
+                  AND (r.type_alternative LIKE '%refund%' OR LOWER(COALESCE(r.type_alternative, '')) LIKE '%withdrawal rejection%')
                   AND r.description LIKE CONCAT('%', {$p}reference, '%')
             )";
     }

@@ -98,6 +98,27 @@ if (!function_exists('bc_pricing_notify_dispatch')) {
             }
             unset($rcp);
 
+            $brand_name = '';
+            $website_url = '';
+            $vq = @mysqli_query($connection_server, "SELECT company_name, website_url FROM sas_vendors WHERE id='$vendor_id' LIMIT 1");
+            if ($vq && ($vr = mysqli_fetch_assoc($vq))) {
+                $website_url = trim((string)($vr['website_url'] ?? ''));
+                $brand_name = trim((string)($vr['company_name'] ?? ''));
+            }
+            $sq = @mysqli_query($connection_server, "SELECT site_title FROM sas_site_details WHERE vendor_id='$vendor_id' LIMIT 1");
+            if ($sq && ($sr = mysqli_fetch_assoc($sq))) {
+                $st_title = trim((string)($sr['site_title'] ?? ''));
+                if ($st_title !== '') {
+                    $brand_name = $st_title;
+                }
+            }
+            if ($brand_name === '' && $website_url !== '') {
+                $brand_name = preg_replace('#^https?://#i', '', $website_url);
+            }
+            if ($brand_name !== '' && empty($email_spec['site_name'])) {
+                $email_spec['site_name'] = $brand_name;
+            }
+
             $email_content = bc_pricing_change_email($email_spec);
             if (empty($email_content['subject']) || empty($email_content['body'])) {
                 return 0;
@@ -108,8 +129,13 @@ if (!function_exists('bc_pricing_notify_dispatch')) {
                 $email_content['subject'],
                 $email_content['body'],
                 $recipients,
-                'pricing-change'
+                'pricing-change',
+                $brand_name !== '' ? $brand_name : null,
+                $website_url
             );
+            if ($campaign_id > 0 && function_exists('bc_schedule_mail_queue_drain')) {
+                bc_schedule_mail_queue_drain($connection_server, (int)$campaign_id, 50);
+            }
             return ($campaign_id > 0) ? count($recipients) : 0;
         } catch (\Throwable $e) {
             error_log('[DGV-PRICING-NOTIFY] ' . $e->getMessage());

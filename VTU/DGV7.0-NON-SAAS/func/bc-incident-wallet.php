@@ -148,8 +148,13 @@ function bc_incident_wallet_post($vendor, $username, $direction, $product, $labe
         return bc_incident_wallet_failure(preg_match('/^[a-z_]+$/D',$e->getMessage()) ? $e->getMessage() : 'storage_error');
     }
     $committed_at=microtime(true);
-    if ($is_admin_refund && !$is_vendor) {
-        @mysqli_query($connection_server,"DELETE FROM sas_dashboard_cache WHERE vendor_id=$vid AND cache_key='admin_stats'");
+    if (!$is_vendor) {
+        if (function_exists('bc_invalidate_dashboard_stats_cache')) {
+            bc_invalidate_dashboard_stats_cache($connection_server, (int)$vid, (string)$username);
+        } else {
+            @mysqli_query($connection_server,"DELETE FROM sas_dashboard_cache WHERE vendor_id=$vid AND cache_key IN ('admin_stats','admin_stats_v2')");
+            @mysqli_query($connection_server,"DELETE FROM sas_dashboard_cache WHERE vendor_id=$vid AND LOWER(username)=LOWER('$u') AND cache_key IN ('user_stats','user_stats_v2')");
+        }
     }
     // Notify only AFTER the wallet, replay claim and receipt have committed.
     try {

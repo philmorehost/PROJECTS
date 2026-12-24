@@ -149,37 +149,27 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             if ($aq_all) { while ($ar = mysqli_fetch_assoc($aq_all)) $all_type_apis[] = (int)$ar['id']; }
             $before_snap = bc_pricing_snapshot_params($connection_server, $vid, $all_type_apis, $product_id_array, 'plan_price');
             foreach($api_id_array as $index => $api_id){
-                $api_id = $api_id_array[$index];
-                $product_id = $product_id_array[$index];
-                $product_code_1 = $product_code_1_array[$index];
-                $product_name_4 = mysqli_real_escape_string($connection_server, $product_name_array[$index]);
-                $product_days = $product_days_array[$index];
-                $smart_price = $smart_price_array[$index];
+                $api_id = (int)$api_id_array[$index];
+                $product_id = (int)$product_id_array[$index];
+                $product_code_1 = mysqli_real_escape_string($connection_server, (string)$product_code_1_array[$index]);
+                $product_name_4 = mysqli_real_escape_string($connection_server, (string)$product_name_array[$index]);
+                $product_days = mysqli_real_escape_string($connection_server, (string)$product_days_array[$index]);
+                $smart_price = mysqli_real_escape_string($connection_server, (string)$smart_price_array[$index]);
                 $agent_price = $smart_price;
-                $api_price = $api_price_array[$index];
-                $get_selected_api_list = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id'"));
-                $select_api_list_with_api_type = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_type='".$get_selected_api_list["api_type"]."'");
-                if(mysqli_num_rows($select_api_list_with_api_type) > 0){
-                    while($refined_api_id = mysqli_fetch_assoc($select_api_list_with_api_type)){
-                        $smart_product_pricing_table = mysqli_query($connection_server, "SELECT * FROM ".$account_level_table_name_arrays[0]." WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$refined_api_id["id"]."' && product_id='$product_id' && val_1='$product_code_1'");                          
-                        if(mysqli_num_rows($smart_product_pricing_table) == 0){
-                            mysqli_query($connection_server, "INSERT INTO ".$account_level_table_name_arrays[0]." (vendor_id, api_id, product_id, val_1, val_2, val_3, val_4) VALUES ('".$get_logged_admin_details["id"]."', '".$refined_api_id["id"]."', '$product_id', '$product_code_1', '$smart_price', '$product_days', '$product_name_4')");
+                $api_price = mysqli_real_escape_string($connection_server, (string)$api_price_array[$index]);
+                $get_selected_api_list = mysqli_fetch_array(mysqli_query($connection_server, "SELECT id, api_type FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id' && api_type='shared-data' LIMIT 1"));
+                if(!empty($get_selected_api_list)){
+                    $target_api_id = (int)$get_selected_api_list["id"];
+                    foreach ([
+                        $account_level_table_name_arrays[0] => $smart_price,
+                        $account_level_table_name_arrays[1] => $agent_price,
+                        $account_level_table_name_arrays[2] => $api_price,
+                    ] as $tbl_name => $lvl_price) {
+                        $existing_pricing_q = mysqli_query($connection_server, "SELECT 1 FROM ".$tbl_name." WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='$target_api_id' && product_id='$product_id' && val_1='$product_code_1' LIMIT 1");
+                        if($existing_pricing_q && mysqli_num_rows($existing_pricing_q) == 0){
+                            mysqli_query($connection_server, "INSERT INTO ".$tbl_name." (vendor_id, api_id, product_id, val_1, val_2, val_3, val_4) VALUES ('".$get_logged_admin_details["id"]."', '$target_api_id', '$product_id', '$product_code_1', '$lvl_price', '$product_days', '$product_name_4')");
                         }else{
-                            mysqli_query($connection_server, "UPDATE ".$account_level_table_name_arrays[0]." SET vendor_id='".$get_logged_admin_details["id"]."', api_id='".$refined_api_id["id"]."', product_id='$product_id', val_1='$product_code_1', val_2='$smart_price', val_3='$product_days', val_4='$product_name_4' WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$refined_api_id["id"]."' && product_id='$product_id' && val_1='$product_code_1'");
-                        }
-                        
-                        $agent_product_pricing_table = mysqli_query($connection_server, "SELECT * FROM ".$account_level_table_name_arrays[1]." WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$refined_api_id["id"]."' && product_id='$product_id' && val_1='$product_code_1'");                          
-                        if(mysqli_num_rows($agent_product_pricing_table) == 0){
-                            mysqli_query($connection_server, "INSERT INTO ".$account_level_table_name_arrays[1]." (vendor_id, api_id, product_id, val_1, val_2, val_3, val_4) VALUES ('".$get_logged_admin_details["id"]."', '".$refined_api_id["id"]."', '$product_id', '$product_code_1', '$agent_price', '$product_days', '$product_name_4')");
-                        }else{
-                            mysqli_query($connection_server, "UPDATE ".$account_level_table_name_arrays[1]." SET vendor_id='".$get_logged_admin_details["id"]."', api_id='".$refined_api_id["id"]."', product_id='$product_id', val_1='$product_code_1', val_2='$agent_price', val_3='$product_days', val_4='$product_name_4' WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$refined_api_id["id"]."' && product_id='$product_id' && val_1='$product_code_1'");
-                        }
-                        
-                        $api_product_pricing_table = mysqli_query($connection_server, "SELECT * FROM ".$account_level_table_name_arrays[2]." WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$refined_api_id["id"]."' && product_id='$product_id' && val_1='$product_code_1'");                            
-                        if(mysqli_num_rows($api_product_pricing_table) == 0){
-                            mysqli_query($connection_server, "INSERT INTO ".$account_level_table_name_arrays[2]." (vendor_id, api_id, product_id, val_1, val_2, val_3, val_4) VALUES ('".$get_logged_admin_details["id"]."', '".$refined_api_id["id"]."', '$product_id', '$product_code_1', '$api_price', '$product_days', '$product_name_4')");
-                        }else{
-                            mysqli_query($connection_server, "UPDATE ".$account_level_table_name_arrays[2]." SET vendor_id='".$get_logged_admin_details["id"]."', api_id='".$refined_api_id["id"]."', product_id='$product_id', val_1='$product_code_1', val_2='$api_price', val_3='$product_days', val_4='$product_name_4' WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$refined_api_id["id"]."' && product_id='$product_id' && val_1='$product_code_1'");
+                            mysqli_query($connection_server, "UPDATE ".$tbl_name." SET val_2='$lvl_price', val_3='$product_days', val_4='$product_name_4' WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='$target_api_id' && product_id='$product_id' && val_1='$product_code_1'");
                         }
                     }
                 }
@@ -394,8 +384,7 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                             $select_item_lists = mysqli_query($connection_server, "SELECT * FROM sas_shared_data_status WHERE vendor_id='".$get_logged_admin_details["id"]."' && $items_statement");
                             if(mysqli_num_rows($select_item_lists) >= 1){
                                 while($list_details = mysqli_fetch_assoc($select_item_lists)){
-                                    $api_q = mysqli_query($connection_server, "SELECT api_base_url FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='".$list_details["api_id"]."' LIMIT 1");
-                                    $api_route = ($row = mysqli_fetch_assoc($api_q)) ? strtoupper($row["api_base_url"]) : "None";
+                                    $api_route = bc_data_render_carrier_gateway_badges($connection_server, (int)$get_logged_admin_details["id"], "shared-data", "sas_shared_data_status", (string)$list_details["product_name"], (int)$list_details["api_id"]);
                                     $status_badge = ($list_details["status"] == 1) ? '<span class="badge bg-success bg-opacity-10 text-success rounded-pill px-3">Active</span>' : '<span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-3">Inactive</span>';
                                     
                                     echo '
@@ -460,27 +449,29 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                                         $get_item_status_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_shared_data_status WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_name='$products'"));
                                         $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_name='$products' LIMIT 1"));
 
-                                        if(empty($get_item_status_details) || empty($product_table)) continue;
+                                        if(empty($product_table)) continue;
 
-                                        $product_smart_table = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$get_item_status_details["api_id"]."' && product_id='".$product_table["id"]."'");
-                                        $product_api_table = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$get_item_status_details["api_id"]."' && product_id='".$product_table["id"]."'");
-                                        $api_rows_by_code = [];
+                                        $product_smart_table = mysqli_query($connection_server, "SELECT s.*, a.api_base_url FROM sas_smart_parameter_values s JOIN sas_apis a ON s.api_id = a.id AND s.vendor_id = a.vendor_id WHERE s.vendor_id='".$get_logged_admin_details["id"]."' && s.product_id='".$product_table["id"]."' && a.api_type='shared-data' ORDER BY a.id ASC, CAST(s.val_2 AS DECIMAL(12,2)) ASC, s.val_1 ASC");
+                                        $product_api_table = mysqli_query($connection_server, "SELECT ap.* FROM sas_api_parameter_values ap JOIN sas_apis a ON ap.api_id = a.id AND ap.vendor_id = a.vendor_id WHERE ap.vendor_id='".$get_logged_admin_details["id"]."' && ap.product_id='".$product_table["id"]."' && a.api_type='shared-data'");
+                                        $api_rows_by_key = [];
                                         if ($product_api_table) {
                                             while ($api_r = mysqli_fetch_assoc($product_api_table)) {
-                                                $api_rows_by_code[$api_r["val_1"]] = $api_r;
+                                                $api_rows_by_key[(int)$api_r["api_id"] . '|' . (string)$api_r["val_1"]] = $api_r;
                                             }
                                         }
+                                        $primary_api_id = (int)($get_item_status_details["api_id"] ?? 0);
 
                                         if($product_smart_table && mysqli_num_rows($product_smart_table) > 0){
                                             while($product_smart_details = mysqli_fetch_assoc($product_smart_table)){
+                                                $row_api_id = (int)$product_smart_details["api_id"];
                                                 $val_1_code = (string)$product_smart_details["val_1"];
-                                                $product_api_details = $api_rows_by_code[$val_1_code] ?? [
+                                                $product_api_details = $api_rows_by_key[$row_api_id . '|' . $val_1_code] ?? [
                                                     "val_2" => $product_smart_details["val_2"],
                                                     "val_3" => $product_smart_details["val_3"] ?? "30"
                                                 ];
                                                 $status_badge = ($product_smart_details['status'] == 1) ? '<span class="badge bg-success bg-opacity-10 text-success rounded-pill px-2">Active</span>' : '<span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-2">Inactive</span>';
                                                 $package_display_name = !empty($product_smart_details["val_4"]) ? $product_smart_details["val_4"] : strtoupper(str_replace(["_","-"]," ",$val_1_code));
-                                                $plan_token = bc_data_plan_encode_token($product_smart_details["api_id"], $product_smart_details["product_id"], $val_1_code);
+                                                $plan_token = bc_data_plan_encode_token($row_api_id, $product_smart_details["product_id"], $val_1_code);
                                                 $esc_token = htmlspecialchars($plan_token, ENT_QUOTES, 'UTF-8');
                                                 $esc_name = htmlspecialchars((string)$package_display_name, ENT_QUOTES, 'UTF-8');
                                                 $esc_val4 = htmlspecialchars((string)$product_smart_details["val_4"], ENT_QUOTES, 'UTF-8');
@@ -489,15 +480,17 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                                                 $esc_api_v = htmlspecialchars((string)$product_api_details["val_2"], ENT_QUOTES, 'UTF-8');
                                                 $esc_days_v = htmlspecialchars((string)$product_api_details["val_3"], ENT_QUOTES, 'UTF-8');
                                                 $esc_status_v = ((int)$product_smart_details['status'] === 1) ? '1' : '0';
-                                                $safe_dom_id = strtolower($products).'_shared_data_'.preg_replace('/[^a-z0-9_]/', '_', strtolower($val_1_code));
-                                                $promo_admin_badge = function_exists('bc_promo_render_admin_plan_badge') ? bc_promo_render_admin_plan_badge($connection_server, (int)$get_logged_admin_details["id"], 'shared-data', (string)$products, $val_1_code, (int)$product_smart_details["api_id"]) : '';
+                                                $esc_gw_label = htmlspecialchars(strtoupper((string)($product_smart_details["api_base_url"] ?? '')), ENT_QUOTES, 'UTF-8');
+                                                $dom_suffix = ($primary_api_id === 0 || $row_api_id === $primary_api_id) ? '' : ('_api_' . $row_api_id);
+                                                $safe_dom_id = strtolower($products).'_shared_data_'.preg_replace('/[^a-z0-9_]/', '_', strtolower($val_1_code)).$dom_suffix;
+                                                $promo_admin_badge = function_exists('bc_promo_render_admin_plan_badge') ? bc_promo_render_admin_plan_badge($connection_server, (int)$get_logged_admin_details["id"], 'shared-data', (string)$products, $val_1_code, $row_api_id) : '';
                                                 echo '
-                                                <tr>
+                                                <tr data-api-id="'.$row_api_id.'" data-network="'.htmlspecialchars($products, ENT_QUOTES, 'UTF-8').'" data-plan-code="'.htmlspecialchars(strtolower($val_1_code), ENT_QUOTES, 'UTF-8').'">
                                                     <td><input type="checkbox" class="form-check-input plan-row-checkbox" name="selected-plans[]" value="'.$esc_token.'"></td>
                                                     <td class="fw-bold">
-                                                        <div class="small text-muted text-uppercase" style="font-size:0.65rem">'.strtoupper($products).' &bull; <code>Code: '.$esc_val1.'</code></div>
+                                                        <div class="small text-muted text-uppercase" style="font-size:0.65rem">'.strtoupper($products).' &bull; <span class="badge bg-light text-primary border">'.$esc_gw_label.'</span> &bull; <code>Code: '.$esc_val1.'</code></div>
                                                         <span class="package-name-text">'.$esc_name.'</span>'.$promo_admin_badge.'
-                                                        <input name="api-id[]" type="hidden" value="'.(int)$product_smart_details["api_id"].'"/>
+                                                        <input name="api-id[]" type="hidden" value="'.$row_api_id.'"/>
                                                         <input name="product-id[]" type="hidden" value="'.(int)$product_smart_details["product_id"].'"/>
                                                         <input name="product-code-1[]" type="hidden" value="'.$esc_val1.'"/>
                                                         <input name="product-name[]" type="hidden" class="product-name-val" value="'.$esc_val4.'"/>
@@ -622,17 +615,21 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
     function applySinglePlan(index) {
         const plan = fetchedPlans[index];
         const network = document.getElementById('fetch-network').value;
+        const gwEl = document.getElementById('fetch-gateway');
+        const gwApiId = gwEl && gwEl.selectedOptions[0] ? (gwEl.selectedOptions[0].dataset.apiId || '') : '';
         const inputId = `${network}_shared_data_${plan.code.toLowerCase().replace(/[^a-z0-9_]/g, '_')}_smart_level`;
-        const input = document.getElementById(inputId);
+        const rowSelector = gwApiId ? `tr[data-api-id="${gwApiId}"][data-network="${network}"][data-plan-code="${plan.code.toLowerCase()}"]` : '';
+        const matchedRow = rowSelector ? document.querySelector(rowSelector) : null;
+        const input = (matchedRow ? matchedRow.querySelector('input[name="smart-price[]"]') : null) || document.getElementById(inputId);
         if(input) {
             input.value = plan.smartPrice.toFixed(2);
-            const apiInput = document.getElementById(inputId.replace('smart_level', 'api_level'));
+            const row = input.closest('tr');
+            const apiInput = (row ? row.querySelector('input[name="api-price[]"]') : null) || document.getElementById(inputId.replace('smart_level', 'api_level'));
             if(apiInput) apiInput.value = plan.apiPrice.toFixed(2);
 
-            const dayInput = document.getElementById(inputId.replace('smart_level', 'days'));
+            const dayInput = (row ? row.querySelector('input[name="product-days[]"]') : null) || document.getElementById(inputId.replace('smart_level', 'days'));
             if(dayInput) dayInput.value = plan.days;
 
-            const row = input.closest('tr');
             const nameText = row ? row.querySelector('.package-name-text') : null;
             const nameInput = row ? row.querySelector('.product-name-val') : null;
             if(nameText) nameText.innerText = plan.name;

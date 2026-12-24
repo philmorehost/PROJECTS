@@ -12,6 +12,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
         $phone_no = mysqli_real_escape_string($connection_server, $phone_no);
         $type = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["type"]))));
         $quantity = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["quantity"]))));
+        $requested_api_id = (int)($_POST["api-id"] ?? 0);
 
     }
 
@@ -23,6 +24,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
         // NOTE: quantity is now lowercased like isp/type — API callers sending "1GB" instead of
         // "1gb" previously failed val_1/gateway-key lookups silently since those are case-sensitive.
         $quantity = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($get_api_post_info["quantity"] ?? $get_api_post_info["plan_code"] ?? ""))));
+        $requested_api_id = (int)($get_api_post_info["api_id"] ?? 0);
     }
     //$discounted_amount = $amount;
     $type_alternative = ucwords($isp . " " . str_replace(["-", "_"], " ", $type));
@@ -58,9 +60,35 @@ if (in_array($purchase_method, $purchase_method_array)) {
             if (!empty($isp) && !empty($phone_no) && is_numeric($phone_no) && !empty($type) && !empty($quantity)) {
 
                 $data_type_table_name_arrays = array("sme-data" => "sas_sme_data_status", "cg-data" => "sas_cg_data_status", "dd-data" => "sas_dd_data_status", "shared-data" => "sas_shared_data_status");
+                $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
+                $acc_level_table_name = $account_level_table_name_arrays[$get_logged_user_details["account_level"]] ?? "sas_smart_parameter_values";
+                $vid_int = (int)$get_logged_user_details["vendor_id"];
                 $get_item_status_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM " . $data_type_table_name_arrays[$type] . " WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='$isp' ORDER BY status DESC LIMIT 1"));
-                $get_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $get_item_status_details["api_id"] . "' && api_type='" . $type . "'");
-                $get_api_enabled_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $get_item_status_details["api_id"] . "' && api_type='" . $type . "' && status='1'");
+                $product_table_lookup = mysqli_fetch_array(mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='" . $vid_int . "' && product_name='" . strtolower($isp) . "' LIMIT 1"));
+                $resolved_api_id = (int)($get_item_status_details["api_id"] ?? 0);
+                $lookup_pid = (int)($product_table_lookup["id"] ?? 0);
+                if ($lookup_pid > 0) {
+                    if (!empty($requested_api_id) && $requested_api_id > 0) {
+                        $req_plan_q = mysqli_query($connection_server, "SELECT v.api_id FROM $acc_level_table_name v JOIN sas_apis a ON v.api_id = a.id AND v.vendor_id = a.vendor_id WHERE v.vendor_id='$vid_int' && v.api_id='$requested_api_id' && v.product_id='$lookup_pid' && v.val_1='$quantity' && v.status='1' && a.api_type='$type' && a.status='1' LIMIT 1");
+                        if ($req_plan_q && ($req_plan_r = mysqli_fetch_assoc($req_plan_q))) {
+                            $resolved_api_id = (int)$req_plan_r['api_id'];
+                        }
+                    } else {
+                        $primary_plan_ok = false;
+                        if ($resolved_api_id > 0) {
+                            $pri_q = mysqli_query($connection_server, "SELECT v.api_id FROM $acc_level_table_name v JOIN sas_apis a ON v.api_id = a.id AND v.vendor_id = a.vendor_id WHERE v.vendor_id='$vid_int' && v.api_id='$resolved_api_id' && v.product_id='$lookup_pid' && v.val_1='$quantity' && v.status='1' && a.api_type='$type' && a.status='1' LIMIT 1");
+                            $primary_plan_ok = ($pri_q && mysqli_num_rows($pri_q) > 0);
+                        }
+                        if (!$primary_plan_ok) {
+                            $alt_plan_q = mysqli_query($connection_server, "SELECT v.api_id FROM $acc_level_table_name v JOIN sas_apis a ON v.api_id = a.id AND v.vendor_id = a.vendor_id WHERE v.vendor_id='$vid_int' && v.product_id='$lookup_pid' && v.val_1='$quantity' && v.status='1' && a.api_type='$type' && a.status='1' ORDER BY a.id ASC LIMIT 1");
+                            if ($alt_plan_q && ($alt_plan_r = mysqli_fetch_assoc($alt_plan_q))) {
+                                $resolved_api_id = (int)$alt_plan_r['api_id'];
+                            }
+                        }
+                    }
+                }
+                $get_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $resolved_api_id . "' && api_type='" . $type . "'");
+                $get_api_enabled_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $resolved_api_id . "' && api_type='" . $type . "' && status='1'");
 
                 if (mysqli_num_rows($get_api_lists) > 0) {
                     if (mysqli_num_rows($get_api_enabled_lists) == 1) {

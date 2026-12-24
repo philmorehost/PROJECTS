@@ -22,6 +22,9 @@
  * allowed; an HTTP hit must include the matching ?key= secret.
  */
 
+if (!defined('BC_CRON_WORKER')) {
+    define('BC_CRON_WORKER', true);
+}
 define('WEB_ROOT', realpath(__DIR__ . "/../web"));
 $_SERVER['DOCUMENT_ROOT'] = realpath(__DIR__ . "/..");
 $_SESSION = array(); // No HTTP session in CLI; reused includes touch $_SESSION defensively.
@@ -57,7 +60,11 @@ if (bc_is_demo_mode($connection_server)) {
 }
 
 // ─── Overlap protection ──────────────────────────────────────────────────────
-$lock_file = __DIR__ . "/../logs/mail_queue.lock";
+$logs_dir = __DIR__ . "/../logs";
+if (!is_dir($logs_dir)) {
+    @mkdir($logs_dir, 0755, true);
+}
+$lock_file = $logs_dir . "/mail_queue.lock";
 $lock_handle = fopen($lock_file, 'c');
 if (!$lock_handle || !flock($lock_handle, LOCK_EX | LOCK_NB)) {
     echo "Another mail queue run is already in progress. Exiting.\n";
@@ -67,7 +74,7 @@ if (!$lock_handle || !flock($lock_handle, LOCK_EX | LOCK_NB)) {
 // ─── Crash recovery: reclaim items stuck 'processing' for >10 minutes ───────
 mysqli_query($connection_server, "UPDATE sas_mail_queue_items SET status='pending', claim_token=NULL WHERE status='processing' AND processed_at < NOW() - INTERVAL 10 MINUTE");
 
-$batch_size = max(1, (int)getSuperAdminOption('mail_queue_batch_size', 5));
+$batch_size = max(1, (int)getSuperAdminOption('mail_queue_batch_size', 25));
 $run_token = bin2hex(random_bytes(8));
 
 mysqli_query($connection_server, "UPDATE sas_mail_queue_items SET status='processing', claim_token='$run_token', processed_at=NOW() WHERE status='pending' ORDER BY id LIMIT $batch_size");
@@ -101,7 +108,7 @@ if ($claimed) {
         $ok = false;
         $error_msg = '';
         try {
-            $ok = customBCMailSender($from_name, $item['recipient_email'], $item['rendered_subject'], $item['rendered_html'], $mail_headers);
+            $ok = customBCMailSender($from_name, $item['recipient_email'], $item['rendered_subject'], $item['rendered_html'], $mail_headers, false);
         } catch (\Throwable $e) {
             $ok = false;
             $error_msg = substr($e->getMessage(), 0, 255);

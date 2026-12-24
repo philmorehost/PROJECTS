@@ -339,6 +339,15 @@ function bc_ph_settle($db, $b, $secret, $p) {
         bc_ph_query($db,'INSERT INTO sas_wallet_mutation_events (event_key,payload_hash,vendor_id,actor,direction,reference,amount) VALUES (?,?,?,?,?,?,?)',[$event,$eventHash,(string)$vid,$actor,'credit',$reference,$amount]);
         bc_ph_query($db,"UPDATE sas_payhub_deposits SET state='credited',credited_at=CURRENT_TIMESTAMP WHERE provider_reference=?",[$p['reference']]);
         if(!$db->commit())throw new RuntimeException('commit_uncertain');
+        if (!$vendor) {
+            if (function_exists('bc_invalidate_dashboard_stats_cache')) {
+                bc_invalidate_dashboard_stats_cache($db, (int)$vid, (string)$u);
+            } else {
+                $u_cache_esc = mysqli_real_escape_string($db, (string)$u);
+                @mysqli_query($db, "DELETE FROM sas_dashboard_cache WHERE vendor_id=".(int)$vid." AND cache_key IN ('admin_stats','admin_stats_v2')");
+                @mysqli_query($db, "DELETE FROM sas_dashboard_cache WHERE vendor_id=".(int)$vid." AND LOWER(username)=LOWER('$u_cache_esc') AND cache_key IN ('user_stats','user_stats_v2')");
+            }
+        }
         return ['status'=>'success','code'=>'CREDITED','reference'=>$reference];
     } catch(Throwable $e) { $db->rollback();throw $e; }
 }

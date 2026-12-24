@@ -64,6 +64,7 @@ bc_app_head("Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_
             </div>
 
             <input id="isprovider" name="isp" type="text" placeholder="Isp" hidden readonly required/>
+            <input id="selected-api-id" name="api-id" type="hidden" value=""/>
 
             <div class="mb-3">
                 <label class="form-label small fw-bold text-uppercase" for="phone-number">Phone Number</label>
@@ -102,7 +103,7 @@ bc_app_head("Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_
                     <label class="form-label small fw-bold text-uppercase mb-0" for="product-amount">Plan</label>
                     <?php bc_vtu_render_wallet_inline($get_logged_user_details); ?>
                 </div>
-                <select style="text-align: center;" id="product-amount" name="quantity" onchange="tickDataCarrier();" class="form-select form-control-lg" required>
+                <select style="text-align: center;" id="product-amount" name="quantity" onchange="tickDataCarrier(); syncSelectedDataApiId();" class="form-select form-control-lg" required>
                     <option product-category="" value="" default hidden selected>Select Plan</option>
                 <?php
                     $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
@@ -118,16 +119,16 @@ bc_app_head("Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_
                     $plans_sql_parts = array();
                     foreach ($data_type_status_tables as $dtype => $status_table) {
                         if (!isServiceEnabled($dtype, $vid)) continue;
-                        $plans_sql_parts[] = "SELECT v.*, p.product_name, a.api_type
+                        $plans_sql_parts[] = "SELECT v.*, p.product_name, a.api_type, (st.api_id = v.api_id) AS is_primary_gw
                             FROM $acc_level_table_name v
                             JOIN sas_products p ON v.product_id = p.id AND v.vendor_id = p.vendor_id
                             JOIN sas_apis a ON v.api_id = a.id AND v.vendor_id = a.vendor_id
-                            JOIN $status_table st ON st.vendor_id = v.vendor_id AND st.product_name = p.product_name AND st.api_id = v.api_id AND st.status = 1
+                            JOIN $status_table st ON st.vendor_id = v.vendor_id AND st.product_name = p.product_name AND st.status = 1
                             WHERE v.vendor_id = '$vid' AND v.status = 1 AND p.status = 1 AND a.status = 1 AND a.api_type = '$dtype'";
                     }
-                    $plans_sql = implode(" UNION ALL ", $plans_sql_parts);
+                    $plans_sql = !empty($plans_sql_parts) ? (implode(" UNION ALL ", $plans_sql_parts) . " ORDER BY is_primary_gw DESC, CAST(val_2 AS DECIMAL(12,2)) ASC, api_id ASC") : "";
 
-                    $plans_query = !empty($plans_sql_parts) ? mysqli_query($connection_server, $plans_sql) : false;
+                    $plans_query = !empty($plans_sql) ? mysqli_query($connection_server, $plans_sql) : false;
                     if ($plans_query) {
                         while($row = mysqli_fetch_assoc($plans_query)){
                             if($row["val_2"] > 0){
@@ -146,7 +147,7 @@ bc_app_head("Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_
                                     : '';
                                 $label = strtoupper($pname) . " " . strtoupper(str_replace("-", " ", $dtype)) . " " . $descriptive_name . " @ ₦" . number_format($eff_price, 2) . $promo_suffix . " (" . $row["val_3"] . " days)";
                                 $extra_attrs = !empty($promo_res['is_promo']) ? ' data-promo="1" data-original-price="' . htmlspecialchars((string)$base_price, ENT_QUOTES, 'UTF-8') . '"' : '';
-                                echo '<option product-category="'.$cat.'" data-price="'.htmlspecialchars((string)$eff_price, ENT_QUOTES, 'UTF-8').'"'.$extra_attrs.' value="'.$row["val_1"].'" hidden>'.$label.'</option>';
+                                echo '<option product-category="'.$cat.'" data-api-id="'.(int)($row["api_id"] ?? 0).'" data-price="'.htmlspecialchars((string)$eff_price, ENT_QUOTES, 'UTF-8').'"'.$extra_attrs.' value="'.$row["val_1"].'" hidden>'.$label.'</option>';
                             }
                         }
                     } elseif (!empty($plans_sql_parts)) {
@@ -171,6 +172,23 @@ bc_app_head("Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_
         </form>    
       </div>
 
+      <script>
+      function syncSelectedDataApiId() {
+          var amtEl = document.getElementById('product-amount');
+          var apiEl = document.getElementById('selected-api-id');
+          if (!amtEl || !apiEl) return;
+          var opt = amtEl.options[amtEl.selectedIndex];
+          apiEl.value = (opt && opt.getAttribute('data-api-id')) ? opt.getAttribute('data-api-id') : '';
+      }
+      document.addEventListener('DOMContentLoaded', function() {
+          var amtEl = document.getElementById('product-amount');
+          if (amtEl) {
+              amtEl.addEventListener('change', syncSelectedDataApiId);
+              if (amtEl.form) amtEl.form.addEventListener('submit', syncSelectedDataApiId);
+          }
+          syncSelectedDataApiId();
+      });
+      </script>
       <?php
       $__promo_type_prefill = trim(strip_tags((string)($_GET['promo_type'] ?? '')));
       $__promo_plan_prefill = trim(strip_tags((string)($_GET['promo_plan'] ?? '')));
@@ -199,6 +217,7 @@ bc_app_head("Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_
                   }
               }
               if (typeof tickDataCarrier === 'function') tickDataCarrier();
+              if (typeof syncSelectedDataApiId === 'function') syncSelectedDataApiId();
               if (typeof window.vtuUpdatePricePreview === 'function') window.vtuUpdatePricePreview();
           }
       }, 60);

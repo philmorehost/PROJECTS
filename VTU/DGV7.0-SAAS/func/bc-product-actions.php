@@ -387,14 +387,24 @@ function bc_data_admin_handle_requests($connection_server, $get_logged_admin_det
             return $finish($_SERVER["REQUEST_URI"] ?? $redirect_page);
         }
 
-        // Ensure carrier route exists and points to the selected gateway API so the added/edited plan is live.
+        // Ensure carrier route exists and is active when adding/enabling an active plan,
+        // without clobbering existing plans routed to another gateway under the same carrier.
         $st_q = mysqli_query($connection_server, "SELECT id, api_id, status FROM $status_table_name WHERE vendor_id='$vid' AND product_name='$network_esc' LIMIT 1");
         if (!$st_q || mysqli_num_rows($st_q) === 0) {
             mysqli_query($connection_server, "INSERT INTO $status_table_name (vendor_id, api_id, product_name, status) VALUES ('$vid', '$api_id', '$network_esc', '1')");
         } else {
             $st_row = mysqli_fetch_assoc($st_q);
+            $existing_st_api = (int)($st_row['api_id'] ?? 0);
             $new_carrier_status = ($item_status === "1") ? "1" : (string)($st_row['status'] ?? "1");
-            mysqli_query($connection_server, "UPDATE $status_table_name SET api_id='$api_id', status='" . mysqli_real_escape_string($connection_server, $new_carrier_status) . "' WHERE vendor_id='$vid' AND product_name='$network_esc'");
+            $has_plans_on_existing = false;
+            if ($existing_st_api > 0 && $existing_st_api !== $api_id) {
+                $chk_ex = @mysqli_query($connection_server, "SELECT 1 FROM sas_smart_parameter_values WHERE vendor_id='$vid' AND api_id='$existing_st_api' AND product_id='$product_id' LIMIT 1");
+                if ($chk_ex && mysqli_num_rows($chk_ex) > 0) {
+                    $has_plans_on_existing = true;
+                }
+            }
+            $target_st_api = $has_plans_on_existing ? $existing_st_api : $api_id;
+            mysqli_query($connection_server, "UPDATE $status_table_name SET api_id='$target_st_api', status='" . mysqli_real_escape_string($connection_server, $new_carrier_status) . "' WHERE vendor_id='$vid' AND product_name='$network_esc'");
         }
 
         $level_prices = array(
@@ -522,8 +532,8 @@ function bc_data_admin_render_installation_card($connection_server, $vendor_id, 
                   </div>
 
                   <hr class="my-3 text-muted opacity-25"/>
-                  <div class="small fw-bold text-primary text-uppercase mb-2"><i class="bi bi-plus-square me-1"></i>Manual Plan Details</div>
-                  <p class="small text-muted mb-3" style="font-size: 0.78rem;">Enter a provider Data Plan ID and prices to add or update a plan directly, or leave blank to install/switch carrier routes for automated fetching.</p>
+                  <div class="small fw-bold text-primary text-uppercase mb-2"><i class="bi bi-plus-square me-1"></i>Manual Plan Details (Per-Plan Gateway Routing)</div>
+                  <p class="small text-muted mb-3" style="font-size: 0.78rem;">Enter a provider Data Plan ID and prices to add or update a plan directly on the selected gateway above (each plan keeps its own gateway route), or leave blank to install/switch carrier routes for automated fetching.</p>
 
                   <div class="mb-3">
                     <label class="form-label small fw-bold text-muted text-uppercase" for="dp-plan-code">Data Plan ID Code</label>
@@ -786,4 +796,76 @@ function bc_data_admin_render_script() {
     })();
     </script>
     <?php
+}
+
+if (!function_exists('bc_data_carrier_routed_gateways')) {
+    function bc_data_carrier_routed_gateways($connection_server, int $vendor_id, string $api_type, string $status_table_name, string $network, int $default_api_id = 0): array {
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) return array();
+        $api_type_esc = mysqli_real_escape_string($connection_server, $api_type);
+        $net_esc = mysqli_real_escape_string($connection_server, strtolower(trim($network)));
+        $gateways = array();
+
+        $q = @mysqli_query($connection_server, "
+            SELECT a.id, a.api_base_url, a.status AS api_status,
+                   COUNT(v.id) AS total_plans,
+                   SUM(CASE WHEN v.status = 1 THEN 1 ELSE 0 END) AS active_plans
+            FROM sas_smart_parameter_values v
+            JOIN sas_products p ON p.id = v.product_id AND p.vendor_id = v.vendor_id
+            JOIN sas_apis a ON a.id = v.api_id AND a.vendor_id = v.vendor_id
+            WHERE v.vendor_id = '$vendor_id'
+              AND LOWER(p.product_name) = '$net_esc'
+              AND a.api_type = '$api_type_esc'
+            GROUP BY a.id, a.api_base_url, a.status
+            ORDER BY active_plans DESC, total_plans DESC, a.id ASC
+        ");
+        if ($q) {
+            while ($r = mysqli_fetch_assoc($q)) {
+                $gateways[(int)$r['id']] = array(
+                    'id' => (int)$r['id'],
+                    'api_base_url' => (string)$r['api_base_url'],
+                    'api_status' => (int)$r['api_status'],
+                    'total_plans' => (int)$r['total_plans'],
+                    'active_plans' => (int)$r['active_plans'],
+                );
+            }
+        }
+        if (empty($gateways) && $default_api_id > 0) {
+            $dq = @mysqli_query($connection_server, "SELECT id, api_base_url, status FROM sas_apis WHERE vendor_id='$vendor_id' AND id='$default_api_id' LIMIT 1");
+            if ($dq && ($dr = mysqli_fetch_assoc($dq))) {
+                $gateways[(int)$dr['id']] = array(
+                    'id' => (int)$dr['id'],
+                    'api_base_url' => (string)$dr['api_base_url'],
+                    'api_status' => (int)$dr['status'],
+                    'total_plans' => 0,
+                    'active_plans' => 0,
+                );
+            }
+        }
+        return array_values($gateways);
+    }
+}
+
+if (!function_exists('bc_data_render_carrier_gateway_badges')) {
+    function bc_data_render_carrier_gateway_badges($connection_server, int $vendor_id, string $api_type, string $status_table_name, string $network, int $default_api_id = 0): string {
+        $gateways = bc_data_carrier_routed_gateways($connection_server, $vendor_id, $api_type, $status_table_name, $network, $default_api_id);
+        if (empty($gateways)) {
+            return '<span class="text-muted">None</span>';
+        }
+        $parts = array();
+        $is_multi = (count($gateways) > 1);
+        foreach ($gateways as $gw) {
+            $label = htmlspecialchars(strtoupper($gw['api_base_url']), ENT_QUOTES, 'UTF-8');
+            $cnt = (int)$gw['active_plans'];
+            $tot = (int)$gw['total_plans'];
+            $plan_note = $tot > 0 ? ' <span class="opacity-75">(' . $cnt . '/' . $tot . ')</span>' : '';
+            $badge_cls = ((int)$gw['api_status'] === 1)
+                ? 'bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25'
+                : 'bg-secondary bg-opacity-10 text-secondary border';
+            $parts[] = '<span class="badge ' . $badge_cls . ' rounded-pill px-2 py-1 me-1 mb-1">' . $label . $plan_note . '</span>';
+        }
+        if ($is_multi) {
+            array_unshift($parts, '<span class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 rounded-pill px-2 py-1 me-1 mb-1">Multi-Gateway</span>');
+        }
+        return '<div class="d-flex flex-wrap align-items-center">' . implode('', $parts) . '</div>';
+    }
 }

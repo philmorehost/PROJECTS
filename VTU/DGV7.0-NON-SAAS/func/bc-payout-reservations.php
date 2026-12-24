@@ -345,6 +345,9 @@ if (!function_exists('bc_payout_observe_outcome')) {
 
             if (!$connection_server->commit()) throw new RuntimeException('unconfirmed');
             $begun = false;
+            if (function_exists('bc_invalidate_dashboard_stats_cache')) {
+                bc_invalidate_dashboard_stats_cache($connection_server, (int)$vendor_id, (string)($res['username'] ?? ''));
+            }
             $out['ok'] = in_array($out['code'], ['recorded', 'already_final'], true);
             return $out;
         } catch (Throwable $e) {

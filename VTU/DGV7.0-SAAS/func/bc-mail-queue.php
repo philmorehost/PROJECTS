@@ -64,6 +64,32 @@ function bc_ensure_mail_queue_schema($connection_server)
             INDEX idx_campaign (campaign_id)
         )");
     }
+
+    if ($connection_server instanceof mysqli) {
+        $camp_cols = [];
+        $cq = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_mail_campaigns");
+        while ($cq && ($r = mysqli_fetch_assoc($cq))) {
+            $camp_cols[strtolower((string)$r['Field'])] = true;
+        }
+        if (!empty($camp_cols)) {
+            if (!isset($camp_cols['sent_count'])) @mysqli_query($connection_server, "ALTER TABLE sas_mail_campaigns ADD COLUMN sent_count INT NOT NULL DEFAULT 0");
+            if (!isset($camp_cols['failed_count'])) @mysqli_query($connection_server, "ALTER TABLE sas_mail_campaigns ADD COLUMN failed_count INT NOT NULL DEFAULT 0");
+            if (!isset($camp_cols['completed_at'])) @mysqli_query($connection_server, "ALTER TABLE sas_mail_campaigns ADD COLUMN completed_at TIMESTAMP NULL DEFAULT NULL");
+        }
+
+        $item_cols = [];
+        $iq = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_mail_queue_items");
+        while ($iq && ($r = mysqli_fetch_assoc($iq))) {
+            $item_cols[strtolower((string)$r['Field'])] = true;
+        }
+        if (!empty($item_cols)) {
+            if (!isset($item_cols['from_name'])) @mysqli_query($connection_server, "ALTER TABLE sas_mail_queue_items ADD COLUMN from_name VARCHAR(150) DEFAULT NULL");
+            if (!isset($item_cols['claim_token'])) @mysqli_query($connection_server, "ALTER TABLE sas_mail_queue_items ADD COLUMN claim_token VARCHAR(40) DEFAULT NULL");
+            if (!isset($item_cols['attempts'])) @mysqli_query($connection_server, "ALTER TABLE sas_mail_queue_items ADD COLUMN attempts TINYINT UNSIGNED NOT NULL DEFAULT 0");
+            if (!isset($item_cols['error_msg'])) @mysqli_query($connection_server, "ALTER TABLE sas_mail_queue_items ADD COLUMN error_msg VARCHAR(255) DEFAULT NULL");
+            if (!isset($item_cols['processed_at'])) @mysqli_query($connection_server, "ALTER TABLE sas_mail_queue_items ADD COLUMN processed_at TIMESTAMP NULL DEFAULT NULL");
+        }
+    }
 }
 
 /**
@@ -378,4 +404,160 @@ function bc_get_or_create_cron_secret($connection_server)
     $secret_esc = mysqli_real_escape_string($connection_server, $secret);
     mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('cron_secret', '$secret_esc')");
     return $secret;
+}
+
+/**
+ * Drains up to $limit pending items from sas_mail_queue_items (optionally scoped to $campaign_id)
+ * using synchronous SMTP delivery and the shared mail_queue lock.
+ */
+function bc_drain_mail_queue_batch($connection_server, int $limit = 50, int $campaign_id = 0): array
+{
+    if (!($connection_server instanceof mysqli)) {
+        return ['sent' => 0, 'failed' => 0];
+    }
+    if (function_exists('bc_is_demo_mode') && bc_is_demo_mode($connection_server)) {
+        return ['sent' => 0, 'failed' => 0];
+    }
+    if (!function_exists('customBCMailSender')) {
+        return ['sent' => 0, 'failed' => 0];
+    }
+
+    bc_ensure_mail_queue_schema($connection_server);
+
+    $logs_dir = __DIR__ . '/../logs';
+    if (!is_dir($logs_dir)) {
+        @mkdir($logs_dir, 0755, true);
+    }
+    $lock_file = $logs_dir . '/mail_queue.lock';
+    $lock_handle = @fopen($lock_file, 'c');
+    if (!$lock_handle || !@flock($lock_handle, LOCK_EX | LOCK_NB)) {
+        if ($lock_handle) @fclose($lock_handle);
+        return ['sent' => 0, 'failed' => 0];
+    }
+
+    $sent = 0;
+    $failed = 0;
+    $prev_vendor_id = $GLOBALS['vendor_id'] ?? null;
+
+    try {
+        @mysqli_query($connection_server, "UPDATE sas_mail_queue_items SET status='pending', claim_token=NULL WHERE status='processing' AND processed_at < NOW() - INTERVAL 10 MINUTE");
+
+        $batch_size = max(1, min(200, (int)$limit));
+        $run_token = bin2hex(random_bytes(8));
+        $campaign_filter = $campaign_id > 0 ? (" AND campaign_id='" . (int)$campaign_id . "'") : '';
+
+        @mysqli_query($connection_server, "UPDATE sas_mail_queue_items SET status='processing', claim_token='$run_token', processed_at=NOW() WHERE status='pending'{$campaign_filter} ORDER BY id LIMIT $batch_size");
+        $claimed = @mysqli_query($connection_server, "SELECT * FROM sas_mail_queue_items WHERE claim_token='$run_token' AND status='processing' ORDER BY id");
+
+        while ($claimed && ($item = mysqli_fetch_assoc($claimed))) {
+            $recheck = @mysqli_fetch_assoc(@mysqli_query($connection_server, "SELECT status FROM sas_mail_queue_items WHERE id='" . (int)$item['id'] . "' LIMIT 1"));
+            if (!$recheck || $recheck['status'] !== 'processing') {
+                continue;
+            }
+
+            $vid = (int)$item['vendor_id'];
+            $GLOBALS['vendor_id'] = $vid;
+            if (function_exists('resolveVendorID')) {
+                resolveVendorID(true);
+            }
+
+            $from_name = !empty($item['from_name']) ? $item['from_name'] : 'System Notification';
+            $smtp_from_addr = function_exists('getSMTPUserForHeaders') ? getSMTPUserForHeaders($connection_server) : '';
+            $mail_headers = "MIME-Version: 1.0\r\nContent-type:text/html;charset=UTF-8\r\n";
+            if ($smtp_from_addr !== '') {
+                $mail_headers .= "From: " . $from_name . " <" . $smtp_from_addr . ">\r\n";
+            }
+
+            $ok = false;
+            $error_msg = '';
+            try {
+                $ok = customBCMailSender($from_name, $item['recipient_email'], $item['rendered_subject'], $item['rendered_html'], $mail_headers, false);
+            } catch (\Throwable $e) {
+                $ok = false;
+                $error_msg = substr($e->getMessage(), 0, 255);
+            }
+
+            $item_id = (int)$item['id'];
+            $cid = (int)$item['campaign_id'];
+
+            if ($ok) {
+                @mysqli_query($connection_server, "UPDATE sas_mail_queue_items SET status='sent', attempts=attempts+1 WHERE id='$item_id' AND status='processing'");
+                $item_updated = mysqli_affected_rows($connection_server) > 0;
+                @mysqli_query($connection_server, "UPDATE sas_mail_campaigns SET sent_count=sent_count+1, status='sending' WHERE id='$cid' AND status != 'cancelled'");
+                if ($item_updated) $sent++;
+            } else {
+                if (empty($error_msg)) $error_msg = 'Send failed (SMTP error or invalid mailbox)';
+                $error_esc = mysqli_real_escape_string($connection_server, $error_msg);
+                @mysqli_query($connection_server, "UPDATE sas_mail_queue_items SET status='failed', attempts=attempts+1, error_msg='$error_esc' WHERE id='$item_id' AND status='processing'");
+                $item_updated = mysqli_affected_rows($connection_server) > 0;
+                @mysqli_query($connection_server, "UPDATE sas_mail_campaigns SET failed_count=failed_count+1, status='sending' WHERE id='$cid' AND status != 'cancelled'");
+                if ($item_updated) $failed++;
+            }
+        }
+
+        @mysqli_query($connection_server, "UPDATE sas_mail_campaigns c SET c.status='completed', c.completed_at=NOW()
+            WHERE c.status IN ('queued','sending')
+            AND NOT EXISTS (SELECT 1 FROM sas_mail_queue_items i WHERE i.campaign_id = c.id AND i.status IN ('pending','processing'))
+            AND EXISTS (SELECT 1 FROM sas_mail_queue_items i WHERE i.campaign_id = c.id)");
+    } finally {
+        if ($prev_vendor_id !== null) {
+            $GLOBALS['vendor_id'] = $prev_vendor_id;
+        }
+        @flock($lock_handle, LOCK_UN);
+        @fclose($lock_handle);
+    }
+
+    return ['sent' => $sent, 'failed' => $failed];
+}
+
+/**
+ * Schedules a non-blocking post-response shutdown drain so newly enqueued
+ * notification emails start delivering immediately even without an external crontab.
+ */
+function bc_schedule_mail_queue_drain($connection_server, int $campaign_id = 0, int $batch_limit = 50): void
+{
+    if (!($connection_server instanceof mysqli) || PHP_SAPI === 'cli') {
+        return;
+    }
+    if (function_exists('bc_is_demo_mode') && bc_is_demo_mode($connection_server)) {
+        return;
+    }
+
+    if (!isset($GLOBALS['bc_pending_mail_drain']) || !is_array($GLOBALS['bc_pending_mail_drain'])) {
+        $GLOBALS['bc_pending_mail_drain'] = ['campaigns' => [], 'limit' => $batch_limit];
+    }
+    if ($campaign_id > 0) {
+        $GLOBALS['bc_pending_mail_drain']['campaigns'][(int)$campaign_id] = true;
+    }
+    $GLOBALS['bc_pending_mail_drain']['limit'] = max((int)($GLOBALS['bc_pending_mail_drain']['limit'] ?? 50), $batch_limit);
+
+    if (empty($GLOBALS['bc_mail_drain_shutdown_registered'])) {
+        $GLOBALS['bc_mail_drain_shutdown_registered'] = true;
+        register_shutdown_function(static function () {
+            global $connection_server;
+            if (!($connection_server instanceof mysqli)) {
+                return;
+            }
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                @session_write_close();
+            }
+            if (function_exists('fastcgi_finish_request')) {
+                @fastcgi_finish_request();
+            } elseif (function_exists('litespeed_finish_request')) {
+                @litespeed_finish_request();
+            }
+            @set_time_limit(120);
+
+            $plan = $GLOBALS['bc_pending_mail_drain'] ?? ['campaigns' => [], 'limit' => 50];
+            $GLOBALS['bc_pending_mail_drain'] = ['campaigns' => [], 'limit' => 50];
+            $limit = max(1, (int)($plan['limit'] ?? 50));
+            $cids = array_keys($plan['campaigns'] ?? []);
+            foreach ($cids as $cid) {
+                bc_drain_mail_queue_batch($connection_server, $limit, (int)$cid);
+            }
+            if (empty($cids)) {
+                bc_drain_mail_queue_batch($connection_server, $limit, 0);
+            }
+        });
+    }
 }
