@@ -163,7 +163,7 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
                     if (function_exists('resolveVendorID')) resolveVendorID(true);
 
                     if ($refund === "success") {
-                        @mysqli_query($connection_server, "DELETE FROM sas_dashboard_cache WHERE vendor_id='$vendor_id' AND cache_key='admin_stats'");
+                        bc_invalidate_dashboard_stats_cache($connection_server, (int)$vendor_id, (string)($tx_row["username"] ?? ""));
                         $_SESSION["product_purchase_response"] = "Transaction cancelled and the customer was refunded. Their funds are available again.";
                     } else {
                         $old_description_sql = mysqli_real_escape_string($connection_server, $old_description);
@@ -219,7 +219,7 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
             } elseif ((string)$tx_row["status"] === "2" || (string)$tx_row["status"] === "6") {
                 $updated = mysqli_query($connection_server, "UPDATE sas_transactions SET status='1', description='Transaction Successful | manually confirmed delivered by admin' WHERE vendor_id='$vendor_id' AND reference='$ref_sql' AND status IN ('2','6') LIMIT 1");
                 if ($updated && mysqli_affected_rows($connection_server) === 1) {
-                    @mysqli_query($connection_server, "DELETE FROM sas_dashboard_cache WHERE vendor_id='$vendor_id' AND cache_key='admin_stats'");
+                    bc_invalidate_dashboard_stats_cache($connection_server, (int)$vendor_id, (string)($tx_row["username"] ?? ""));
                     $_SESSION["product_purchase_response"] = "Transaction marked successful. The user was already billed when the purchase was created.";
                 } else {
                     $_SESSION["product_purchase_response"] = "Unable to update the pending transaction.";
@@ -252,7 +252,7 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
                     unset($_SESSION['tmp_vendor_override']);
                     if (function_exists('resolveVendorID')) resolveVendorID(true);
                     if ($charge === "success") {
-                        @mysqli_query($connection_server, "DELETE FROM sas_dashboard_cache WHERE vendor_id='$vendor_id' AND cache_key='admin_stats'");
+                        bc_invalidate_dashboard_stats_cache($connection_server, (int)$vendor_id, (string)($tx_row["username"] ?? ""));
                         $_SESSION["product_purchase_response"] = "Transaction restored to successful and the user was billed.";
                     } else {
                         $old_description_sql = mysqli_real_escape_string($connection_server, $old_description);
@@ -374,9 +374,7 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
                                 "WEB", $_SERVER["HTTP_HOST"] ?? "WEB", 1
                             );
                             if ($refund === "success") {
-                                mysqli_query($connection_server,
-                                    "DELETE FROM sas_dashboard_cache WHERE vendor_id='$admin_vid' AND cache_key='admin_stats'"
-                                );
+                                bc_invalidate_dashboard_stats_cache($connection_server, (int)$admin_vid, (string)($tx_row["username"] ?? ""));
                                 $_SESSION["product_purchase_response"] = ucwords($tx_row["username"] . " refunded ₦" . number_format((float)$tx_row["discounted_amount"], 2) . " — transaction reversed");
                             } else {
                                 mysqli_query($connection_server,
@@ -409,9 +407,7 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
                                 "WEB", $_SERVER["HTTP_HOST"] ?? "WEB", 1
                             );
                             if ($re_debit === "success") {
-                                mysqli_query($connection_server,
-                                    "DELETE FROM sas_dashboard_cache WHERE vendor_id='$admin_vid' AND cache_key='admin_stats'"
-                                );
+                                bc_invalidate_dashboard_stats_cache($connection_server, (int)$admin_vid, (string)($tx_row["username"] ?? ""));
                                 $_SESSION["product_purchase_response"] = ucwords($tx_row["username"] . " re-billed ₦" . number_format((float)$tx_row["discounted_amount"], 2) . " — transaction marked successful");
                             } else {
                                 mysqli_query($connection_server,

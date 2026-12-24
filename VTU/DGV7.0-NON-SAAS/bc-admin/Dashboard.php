@@ -625,15 +625,20 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 // every "credit" word as a deposit. Cache under a new key so installs that
                 // still hold the old, wrong JSON stop serving it.
                 $stats_cache_key = 'admin_stats_v2';
+                $stats_cache = null;
                 $q_cache = mysqli_query($connection_server, "SELECT cache_value FROM sas_dashboard_cache WHERE vendor_id='$vid_stats' AND username='ADMIN' AND cache_key='$stats_cache_key' AND expiry > NOW() ORDER BY expiry DESC LIMIT 1");
 
                 if ($q_cache && mysqli_num_rows($q_cache) > 0) {
-                    $stats_cache = json_decode(mysqli_fetch_assoc($q_cache)['cache_value'], true) ?: ['deposit' => 0, 'spent' => 0];
-                } else {
+                    $decoded_cache = json_decode((string)(mysqli_fetch_assoc($q_cache)['cache_value'] ?? ''), true);
+                    if (is_array($decoded_cache) && isset($decoded_cache['deposit'], $decoded_cache['spent'])) {
+                        $stats_cache = $decoded_cache;
+                    }
+                }
+                if ($stats_cache === null) {
                     $total_dep = 0;
                     $total_spent = 0;
 
-                    $stmt_dep = mysqli_prepare($connection_server, "SELECT SUM(amount) as total FROM sas_transactions WHERE vendor_id=? AND " . bc_sql_successful_deposit());
+                    $stmt_dep = mysqli_prepare($connection_server, "SELECT COALESCE(SUM(amount), 0) as total FROM sas_transactions WHERE vendor_id=? AND " . bc_sql_successful_deposit());
                     if ($stmt_dep) {
                         mysqli_stmt_bind_param($stmt_dep, "i", $vid_stats);
                         mysqli_stmt_execute($stmt_dep);
@@ -642,7 +647,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                         mysqli_stmt_close($stmt_dep);
                     }
 
-                    $stmt_spent = mysqli_prepare($connection_server, "SELECT SUM(discounted_amount) as total FROM sas_transactions WHERE vendor_id=? AND " . bc_sql_successful_sale());
+                    $stmt_spent = mysqli_prepare($connection_server, "SELECT COALESCE(SUM(discounted_amount), 0) as total FROM sas_transactions WHERE vendor_id=? AND " . bc_sql_successful_sale());
                     if ($stmt_spent) {
                         mysqli_stmt_bind_param($stmt_spent, "i", $vid_stats);
                         mysqli_stmt_execute($stmt_spent);

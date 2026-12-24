@@ -110,9 +110,41 @@ if (!function_exists('bc_loyalty_reset_spend_milestone')) {
 if (!function_exists('bc_loyalty_sale_sql_condition')) {
     function bc_loyalty_sale_sql_condition(string $alias = 't'): string
     {
-        return function_exists('bc_sql_successful_sale')
+        $p = $alias === '' ? '' : rtrim($alias, '.') . '.';
+        $base = function_exists('bc_sql_successful_sale')
             ? bc_sql_successful_sale($alias)
-            : "$alias.status=1 AND $alias.balance_after < $alias.balance_before AND $alias.type_alternative NOT LIKE '%refund%' AND $alias.product_unique_id NOT LIKE '%refund%' AND $alias.type_alternative NOT LIKE '%credit%' AND $alias.type_alternative NOT LIKE '%received%' AND $alias.type_alternative NOT LIKE '%commission%' AND $alias.product_unique_id NOT IN ('wallet_funding','manual_funding','wallet_credit') AND $alias.product_unique_id NOT LIKE '%transfer%'";
+            : "{$p}status=1 AND {$p}balance_after < {$p}balance_before AND {$p}type_alternative NOT LIKE '%refund%' AND {$p}product_unique_id NOT LIKE '%refund%' AND {$p}type_alternative NOT LIKE '%reversal%' AND {$p}type_alternative NOT LIKE '%credit%' AND {$p}type_alternative NOT LIKE '%received%' AND {$p}type_alternative NOT LIKE '%commission%' AND {$p}product_unique_id NOT IN ('wallet_funding','manual_funding','wallet_credit') AND {$p}product_unique_id NOT LIKE '%transfer%'";
+        return "($base)
+            AND LOWER(COALESCE({$p}type_alternative,'')) NOT LIKE '%withdrawal%'
+            AND LOWER(COALESCE({$p}type_alternative,'')) NOT LIKE '%bank transfer%'
+            AND LOWER(COALESCE({$p}type_alternative,'')) NOT LIKE '%payout%'
+            AND LOWER(COALESCE({$p}type_alternative,'')) NOT LIKE '%shared fund%'
+            AND LOWER(COALESCE({$p}type_alternative,'')) NOT LIKE '%share fund%'
+            AND LOWER(COALESCE({$p}product_unique_id,'')) NOT LIKE '%withdrawal%'
+            AND LOWER(COALESCE({$p}product_unique_id,'')) NOT LIKE '%payout%'
+            AND LOWER(COALESCE({$p}product_unique_id,'')) NOT LIKE '%share_fund%'";
+    }
+}
+
+if (!function_exists('bc_loyalty_refund_not_exists_sql')) {
+    function bc_loyalty_refund_not_exists_sql(string $tx_alias = 't', string $ref_alias = 'r'): string
+    {
+        return "NOT EXISTS (
+            SELECT 1 FROM sas_transactions $ref_alias
+            WHERE $ref_alias.vendor_id = $tx_alias.vendor_id
+              AND LOWER($ref_alias.username) = LOWER($tx_alias.username)
+              AND (
+                  LOWER(COALESCE($ref_alias.type_alternative,'')) LIKE '%refund%'
+                  OR LOWER(COALESCE($ref_alias.type_alternative,'')) LIKE '%reversal%'
+                  OR LOWER(COALESCE($ref_alias.type_alternative,'')) LIKE '%withdrawal rejection%'
+                  OR LOWER(COALESCE($ref_alias.product_unique_id,'')) LIKE '%refund%'
+              )
+              AND (
+                  $ref_alias.description LIKE CONCAT('%', $tx_alias.reference, '%')
+                  OR $ref_alias.api_reference = $tx_alias.reference
+                  OR $ref_alias.reference = CONCAT($tx_alias.reference, '-RF')
+              )
+        )";
     }
 }
 
@@ -124,6 +156,7 @@ if (!function_exists('bc_loyalty_query_qualifying_spend')) {
         $dt_esc = mysqli_real_escape_string($connection_server, $started_at);
 
         $sale_sql = bc_loyalty_sale_sql_condition('t');
+        $no_refund_sql = bc_loyalty_refund_not_exists_sql('t', 'r');
 
         $sql = "SELECT COALESCE(SUM(t.discounted_amount), 0) AS total_spend
                 FROM sas_transactions t
@@ -131,13 +164,7 @@ if (!function_exists('bc_loyalty_query_qualifying_spend')) {
                   AND LOWER(t.username) = '$u_esc'
                   AND t.date >= '$dt_esc'
                   AND $sale_sql
-                  AND NOT EXISTS (
-                      SELECT 1 FROM sas_transactions r
-                      WHERE r.vendor_id = t.vendor_id
-                        AND LOWER(r.username) = LOWER(t.username)
-                        AND r.type_alternative LIKE '%refund%'
-                        AND r.description LIKE CONCAT('%', t.reference, '%')
-                  )";
+                  AND $no_refund_sql";
         $q = @mysqli_query($connection_server, $sql);
         if ($q && ($row = mysqli_fetch_assoc($q))) {
             return max(0.0, (float)$row['total_spend']);
@@ -282,11 +309,12 @@ if (!function_exists('bc_loyalty_admin_get_summary')) {
 
         $dt_esc = mysqli_real_escape_string($connection_server, $cfg['started_at']);
         $sale_sql = bc_loyalty_sale_sql_condition('t');
+        $no_refund_sql = bc_loyalty_refund_not_exists_sql('t', 'r');
 
         $q_camp = @mysqli_query($connection_server, "SELECT COALESCE(SUM(t.discounted_amount), 0) AS s, COUNT(DISTINCT LOWER(t.username)) AS u
             FROM sas_transactions t
             WHERE t.vendor_id='$vendor_id' AND t.date >= '$dt_esc' AND $sale_sql
-              AND NOT EXISTS (SELECT 1 FROM sas_transactions r WHERE r.vendor_id=t.vendor_id AND LOWER(r.username)=LOWER(t.username) AND r.type_alternative LIKE '%refund%' AND r.description LIKE CONCAT('%', t.reference, '%'))");
+              AND $no_refund_sql");
         if ($q_camp && ($rc = mysqli_fetch_assoc($q_camp))) {
             $summary['total_campaign_spend'] = max(0.0, (float)($rc['s'] ?? 0));
             $summary['active_spenders'] = (int)($rc['u'] ?? 0);
@@ -295,7 +323,7 @@ if (!function_exists('bc_loyalty_admin_get_summary')) {
         $q_all = @mysqli_query($connection_server, "SELECT COALESCE(SUM(t.discounted_amount), 0) AS s
             FROM sas_transactions t
             WHERE t.vendor_id='$vendor_id' AND $sale_sql
-              AND NOT EXISTS (SELECT 1 FROM sas_transactions r WHERE r.vendor_id=t.vendor_id AND LOWER(r.username)=LOWER(t.username) AND r.type_alternative LIKE '%refund%' AND r.description LIKE CONCAT('%', t.reference, '%'))");
+              AND $no_refund_sql");
         if ($q_all && ($ra = mysqli_fetch_assoc($q_all))) {
             $summary['total_all_time_spend'] = max(0.0, (float)($ra['s'] ?? 0));
         }
@@ -342,12 +370,13 @@ if (!function_exists('bc_loyalty_admin_list_users')) {
 
         $dt_esc = mysqli_real_escape_string($connection_server, $cfg['started_at']);
         $sale_sql = bc_loyalty_sale_sql_condition('t');
+        $no_refund_sql = bc_loyalty_refund_not_exists_sql('t', 'r');
 
         $camp_by_user = [];
         $q_camp = @mysqli_query($connection_server, "SELECT LOWER(t.username) AS uname, COALESCE(SUM(t.discounted_amount), 0) AS spend, COUNT(*) AS tx_cnt, MAX(t.date) AS last_tx
             FROM sas_transactions t
             WHERE t.vendor_id='$vendor_id' AND t.date >= '$dt_esc' AND $sale_sql
-              AND NOT EXISTS (SELECT 1 FROM sas_transactions r WHERE r.vendor_id=t.vendor_id AND LOWER(r.username)=LOWER(t.username) AND r.type_alternative LIKE '%refund%' AND r.description LIKE CONCAT('%', t.reference, '%'))
+              AND $no_refund_sql
             GROUP BY LOWER(t.username)");
         if ($q_camp) {
             while ($r = mysqli_fetch_assoc($q_camp)) {
@@ -523,13 +552,14 @@ if (!function_exists('bc_loyalty_admin_get_user_flow')) {
 
         $dt_esc = mysqli_real_escape_string($connection_server, $progress['started_at']);
         $sale_sql = bc_loyalty_sale_sql_condition('t');
+        $no_refund_sql = bc_loyalty_refund_not_exists_sql('t', 'r');
 
         // Chronological qualifying spend flow since campaign start so running totals & milestone crossings are exact
         $flow_asc = [];
         $q_tx = @mysqli_query($connection_server, "SELECT t.reference, t.product_unique_id, t.type_alternative, t.amount, t.discounted_amount, t.balance_before, t.balance_after, t.description, t.mode, t.date
             FROM sas_transactions t
             WHERE t.vendor_id='$vendor_id' AND LOWER(t.username)='$u_esc' AND t.date >= '$dt_esc' AND $sale_sql
-              AND NOT EXISTS (SELECT 1 FROM sas_transactions r WHERE r.vendor_id=t.vendor_id AND LOWER(r.username)=LOWER(t.username) AND r.type_alternative LIKE '%refund%' AND r.description LIKE CONCAT('%', t.reference, '%'))
+              AND $no_refund_sql
             ORDER BY t.date ASC");
         $running = 0.0;
         $target = max(1.0, (float)$progress['target_amount']);

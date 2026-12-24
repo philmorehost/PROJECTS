@@ -308,6 +308,14 @@ if (!function_exists('bc_fintech_ledger_post')) {
             }
 
             if (!mysqli_commit($connection_server)) throw new Exception('commit_failed');
+            if ($is_naira) {
+                if (function_exists('bc_invalidate_dashboard_stats_cache')) {
+                    bc_invalidate_dashboard_stats_cache($connection_server, (int)$vendor_id, (string)$username);
+                } else {
+                    @mysqli_query($connection_server, "DELETE FROM sas_dashboard_cache WHERE vendor_id='$vendor_id' AND cache_key IN ('admin_stats','admin_stats_v2')");
+                    @mysqli_query($connection_server, "DELETE FROM sas_dashboard_cache WHERE vendor_id='$vendor_id' AND LOWER(username)=LOWER('$user_esc') AND cache_key IN ('user_stats','user_stats_v2')");
+                }
+            }
             $result['ok'] = true;
             $result['reason'] = 'ok';
             $result['amount'] = $amount;

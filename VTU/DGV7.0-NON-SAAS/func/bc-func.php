@@ -231,6 +231,15 @@ function bc_sql_successful_sale($prefix = '') {
         AND {$p}balance_after < {$p}balance_before
         AND {$p}type_alternative NOT LIKE '%refund%'
         AND {$p}product_unique_id NOT LIKE '%refund%'
+        AND {$p}type_alternative NOT LIKE '%reversal%'
+        AND {$p}type_alternative NOT LIKE '%withdrawal%'
+        AND {$p}product_unique_id NOT LIKE '%withdrawal%'
+        AND {$p}type_alternative NOT LIKE '%bank transfer%'
+        AND {$p}type_alternative NOT LIKE '%payout%'
+        AND {$p}product_unique_id NOT LIKE '%payout%'
+        AND {$p}type_alternative NOT LIKE '%shared fund%'
+        AND {$p}type_alternative NOT LIKE '%share fund%'
+        AND {$p}product_unique_id NOT LIKE '%share_fund%'
         AND {$p}type_alternative NOT LIKE '%credit%'
         AND {$p}type_alternative NOT LIKE '%received%'
         AND {$p}type_alternative NOT LIKE '%commission%'
@@ -248,9 +257,31 @@ function bc_sql_successful_deposit($prefix = '') {
         AND {$p}balance_after > {$p}balance_before
         AND {$p}type_alternative NOT LIKE '%refund%'
         AND {$p}product_unique_id NOT LIKE '%refund%'
-        AND ({$p}product_unique_id IN ('wallet_funding','manual_funding','wallet_credit')
+        AND {$p}type_alternative NOT LIKE '%reversal%'
+        AND {$p}type_alternative NOT LIKE '%withdrawal%'
+        AND {$p}type_alternative NOT LIKE '%rejection%'
+        AND {$p}type_alternative NOT LIKE '%commission%'
+        AND {$p}type_alternative NOT LIKE '%bonus%'
+        AND {$p}type_alternative NOT LIKE '%received%'
+        AND ({$p}product_unique_id IN ('wallet_funding','manual_funding','wallet_credit','paystack','monnify','payvessel','beewave','flutterwave','payhub','klasha')
              OR {$p}type_alternative LIKE '%wallet funding%'
-             OR {$p}type_alternative LIKE '%wallet credit%')";
+             OR {$p}type_alternative LIKE '%wallet credit%'
+             OR {$p}type_alternative LIKE '%wallet reconciliation%'
+             OR (LOWER(COALESCE({$p}type_alternative,'')) = 'wallet' AND LOWER(COALESCE({$p}description,'')) LIKE '%deposit%'))";
+}
+
+if (!function_exists('bc_invalidate_dashboard_stats_cache')) {
+    function bc_invalidate_dashboard_stats_cache($db, int $vendor_id, string $username = ''): void {
+        if (!($db instanceof mysqli) || $vendor_id <= 0) return;
+        @mysqli_query($db, "DELETE FROM sas_dashboard_cache WHERE vendor_id=$vendor_id AND cache_key IN ('admin_stats','admin_stats_v2')");
+        $uname = trim($username);
+        if ($uname !== '') {
+            $u_esc = mysqli_real_escape_string($db, $uname);
+            @mysqli_query($db, "DELETE FROM sas_dashboard_cache WHERE vendor_id=$vendor_id AND LOWER(username)=LOWER('$u_esc') AND cache_key IN ('user_stats','user_stats_v2')");
+        } else {
+            @mysqli_query($db, "DELETE FROM sas_dashboard_cache WHERE vendor_id=$vendor_id AND cache_key IN ('user_stats','user_stats_v2')");
+        }
+    }
 }
 
 function isServiceEnabled($name, $vid = null) {
@@ -643,19 +674,40 @@ if (!function_exists('bc_wallet_post_with_schema_heal')) {
                 $res = bc_incident_wallet_post($vendor, $username, $direction, $product, $label, $reference, $api_reference, $amount, $charged, $description, $mode, $website, $status, $is_vendor);
             }
         }
-        if ($res === 'success' && !$is_vendor && strtolower((string)$direction) === 'debit' && (int)$status === 1 && (string)$username !== '') {
+        if ($res === 'success' && !$is_vendor && (string)$username !== '') {
             global $connection_server;
-            if (!function_exists('bc_loyalty_evaluate_spend_milestone') && is_file(__DIR__ . '/bc-spend-milestone.php')) {
-                include_once __DIR__ . '/bc-spend-milestone.php';
+            if (function_exists('bc_invalidate_dashboard_stats_cache')) {
+                bc_invalidate_dashboard_stats_cache($connection_server, (int)$vendor, (string)$username);
             }
-            if (function_exists('bc_loyalty_evaluate_spend_milestone')) {
-                bc_loyalty_evaluate_spend_milestone($connection_server, (int)$vendor, (string)$username, (string)$reference);
-            }
-            if (!function_exists('bc_referral_evaluate_ngn_vtu') && is_file(__DIR__ . '/bc-referral-coins.php')) {
-                include_once __DIR__ . '/bc-referral-coins.php';
-            }
-            if (function_exists('bc_referral_evaluate_ngn_vtu')) {
-                bc_referral_evaluate_ngn_vtu((int)$vendor, (string)$username);
+            $__lbl_l = strtolower((string)$label);
+            $__prd_l = strtolower((string)$product);
+            $__is_excluded_debit = (
+                strpos($__lbl_l, 'withdrawal') !== false ||
+                strpos($__lbl_l, 'bank transfer') !== false ||
+                strpos($__lbl_l, 'payout') !== false ||
+                strpos($__lbl_l, 'shared fund') !== false ||
+                strpos($__lbl_l, 'share fund') !== false ||
+                strpos($__lbl_l, 'refund') !== false ||
+                strpos($__lbl_l, 'reversal') !== false ||
+                strpos($__prd_l, 'withdrawal') !== false ||
+                strpos($__prd_l, 'payout') !== false ||
+                strpos($__prd_l, 'share_fund') !== false ||
+                strpos($__prd_l, 'transfer') !== false ||
+                strpos($__prd_l, 'refund') !== false
+            );
+            if (strtolower((string)$direction) === 'debit' && (int)$status === 1 && !$__is_excluded_debit) {
+                if (!function_exists('bc_loyalty_evaluate_spend_milestone') && is_file(__DIR__ . '/bc-spend-milestone.php')) {
+                    include_once __DIR__ . '/bc-spend-milestone.php';
+                }
+                if (function_exists('bc_loyalty_evaluate_spend_milestone')) {
+                    bc_loyalty_evaluate_spend_milestone($connection_server, (int)$vendor, (string)$username, (string)$reference);
+                }
+                if (!function_exists('bc_referral_evaluate_ngn_vtu') && is_file(__DIR__ . '/bc-referral-coins.php')) {
+                    include_once __DIR__ . '/bc-referral-coins.php';
+                }
+                if (function_exists('bc_referral_evaluate_ngn_vtu')) {
+                    bc_referral_evaluate_ngn_vtu((int)$vendor, (string)$username);
+                }
             }
         }
         return $res;
@@ -846,21 +898,28 @@ function alterTransaction($reference, $column_name, $column_value)
     $allowed = array('status','description','api_reference','api_website','api_id','product_id','balance_before','balance_after','mode');
     if ($vid <= 0 || !in_array($column_name, $allowed, true) || !is_scalar($column_value) || (string)$reference === '') return false;
     $ok = bc_q("UPDATE sas_transactions SET `$column_name`=? WHERE vendor_id=? AND reference=?", array((string)$column_value,$vid,(string)$reference));
-    if ($ok && $column_name === 'status' && (int)$column_value === 1) {
+    if ($ok && $column_name === 'status') {
         $ref_esc = mysqli_real_escape_string($connection_server, (string)$reference);
         $q_tx = @mysqli_query($connection_server, "SELECT username FROM sas_transactions WHERE vendor_id='$vid' AND reference='$ref_esc' LIMIT 1");
-        if ($q_tx && ($r_tx = mysqli_fetch_assoc($q_tx)) && !empty($r_tx['username'])) {
-            if (!function_exists('bc_loyalty_evaluate_spend_milestone') && is_file(__DIR__ . '/bc-spend-milestone.php')) {
-                include_once __DIR__ . '/bc-spend-milestone.php';
-            }
-            if (function_exists('bc_loyalty_evaluate_spend_milestone')) {
-                bc_loyalty_evaluate_spend_milestone($connection_server, $vid, (string)$r_tx['username'], (string)$reference);
-            }
-            if (!function_exists('bc_referral_evaluate_ngn_vtu') && is_file(__DIR__ . '/bc-referral-coins.php')) {
-                include_once __DIR__ . '/bc-referral-coins.php';
-            }
-            if (function_exists('bc_referral_evaluate_ngn_vtu')) {
-                bc_referral_evaluate_ngn_vtu($vid, (string)$r_tx['username']);
+        $r_tx = ($q_tx) ? mysqli_fetch_assoc($q_tx) : null;
+        if (function_exists('bc_invalidate_dashboard_stats_cache')) {
+            bc_invalidate_dashboard_stats_cache($connection_server, $vid, (string)($r_tx['username'] ?? ''));
+        }
+        if ((int)$column_value === 1 && $r_tx && !empty($r_tx['username'])) {
+            $q_sale = @mysqli_query($connection_server, "SELECT username FROM sas_transactions WHERE vendor_id='$vid' AND reference='$ref_esc' AND " . bc_sql_successful_sale() . " LIMIT 1");
+            if ($q_sale && mysqli_num_rows($q_sale) > 0) {
+                if (!function_exists('bc_loyalty_evaluate_spend_milestone') && is_file(__DIR__ . '/bc-spend-milestone.php')) {
+                    include_once __DIR__ . '/bc-spend-milestone.php';
+                }
+                if (function_exists('bc_loyalty_evaluate_spend_milestone')) {
+                    bc_loyalty_evaluate_spend_milestone($connection_server, $vid, (string)$r_tx['username'], (string)$reference);
+                }
+                if (!function_exists('bc_referral_evaluate_ngn_vtu') && is_file(__DIR__ . '/bc-referral-coins.php')) {
+                    include_once __DIR__ . '/bc-referral-coins.php';
+                }
+                if (function_exists('bc_referral_evaluate_ngn_vtu')) {
+                    bc_referral_evaluate_ngn_vtu($vid, (string)$r_tx['username']);
+                }
             }
         }
     }

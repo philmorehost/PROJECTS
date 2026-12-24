@@ -239,25 +239,31 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                 $__bc_q = mysqli_query($connection_server, "SELECT api_id FROM sas_sme_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"); $sme = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
                 $__bc_q = mysqli_query($connection_server, "SELECT api_id FROM sas_cg_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"); $cg = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
-                $api_ids = array_unique(array_filter([$shared['api_id'] ?? null, $sme['api_id'] ?? null, $cg['api_id'] ?? null]));
-                if(empty($api_ids)) continue;
+                $enabled_types = [];
+                if ($shared) $enabled_types[] = 'shared-data';
+                if ($sme) $enabled_types[] = 'sme-data';
+                if ($cg) $enabled_types[] = 'cg-data';
+                if(empty($enabled_types)) continue;
 
-                $api_id_stmt = "api_id IN ('" . implode("','", $api_ids) . "')";
+                $type_list = "'" . implode("','", $enabled_types) . "'";
                 $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"); $product_table = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
                 if($product_table){
-                    $q1 = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='$vid' && $api_id_stmt && product_id='".$product_table["id"]."' && status=1");
-                    $q3 = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='$vid' && $api_id_stmt && product_id='".$product_table["id"]."' && status=1");
+                    $q = mysqli_query($connection_server, "SELECT s.api_id, s.val_1, s.val_2 as p1, s.val_4, i.val_2 as p3, api.api_type
+                        FROM sas_smart_parameter_values s
+                        LEFT JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
+                        JOIN sas_apis api ON s.api_id=api.id AND s.vendor_id=api.vendor_id
+                        WHERE s.vendor_id='$vid' AND s.product_id='".$product_table["id"]."' AND api.api_type IN ($type_list) AND api.status=1 AND s.status=1
+                        ORDER BY api.api_type, CAST(s.val_2 AS UNSIGNED) ASC");
 
-                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d3 = mysqli_fetch_assoc($q3))){
-                        $__bc_q = mysqli_query($connection_server, "SELECT api_type FROM sas_apis WHERE id='".$d1["api_id"]."' LIMIT 1"); $api_info = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
-                        $descriptive_name = !empty($d1["val_4"]) ? $d1["val_4"] : $d1["val_1"];
-                        $dtype_slug = (string)($api_info["api_type"] ?? '');
+                    while($q && ($row = mysqli_fetch_assoc($q))){
+                        $descriptive_name = !empty($row["val_4"]) ? $row["val_4"] : $row["val_1"];
+                        $dtype_slug = (string)($row["api_type"] ?? '');
                         $type_display = strtoupper(str_replace("-", " ", $dtype_slug ?: 'DATA'));
-                        $p1_base = (float)$d1["val_2"];
-                        $p3_base = (float)$d3["val_2"];
-                        $p1_res = ($dtype_slug !== '' && function_exists('bc_promo_resolve_data_plan_price')) ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, $dtype_slug, (string)$pname, (string)$d1["val_1"], $p1_base, 1, (int)$d1["api_id"]) : ['is_promo' => false, 'effective_price' => $p1_base];
-                        $p3_res = ($dtype_slug !== '' && function_exists('bc_promo_resolve_data_plan_price')) ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, $dtype_slug, (string)$pname, (string)$d1["val_1"], $p3_base, 3, (int)$d1["api_id"]) : ['is_promo' => false, 'effective_price' => $p3_base];
+                        $p1_base = (float)$row["p1"];
+                        $p3_base = (float)(($row["p3"] !== null && $row["p3"] !== '') ? $row["p3"] : $row["p1"]);
+                        $p1_res = ($dtype_slug !== '' && function_exists('bc_promo_resolve_data_plan_price')) ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, $dtype_slug, (string)$pname, (string)$row["val_1"], $p1_base, 1, (int)$row["api_id"]) : ['is_promo' => false, 'effective_price' => $p1_base];
+                        $p3_res = ($dtype_slug !== '' && function_exists('bc_promo_resolve_data_plan_price')) ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, $dtype_slug, (string)$pname, (string)$row["val_1"], $p3_base, 3, (int)$row["api_id"]) : ['is_promo' => false, 'effective_price' => $p3_base];
                         $p1_sav = max(0.0, $p1_base - (float)$p1_res['effective_price']);
                         $p3_sav = max(0.0, $p3_base - (float)$p3_res['effective_price']);
                         $p1_cell = !empty($p1_res['is_promo'])
@@ -287,26 +293,27 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
             $product_tr_list = "";
             foreach($product_name_arrays as $pname){
                 $__bc_q = mysqli_query($connection_server, "SELECT api_id FROM sas_dd_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"); $dd = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
-                if(!$dd || empty($dd['api_id'])) continue;
+                if(!$dd) continue;
 
-                $api_id = $dd['api_id'];
                 $__bc_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"); $product_table = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
                 if(!$product_table || empty($product_table["id"])) continue;
 
                 $pid = $product_table["id"];
-                $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_3, s.val_4, i.val_2 as p3
+                $q = mysqli_query($connection_server, "SELECT s.api_id, s.val_1, s.val_2 as p1, s.val_3, s.val_4, i.val_2 as p3
                     FROM sas_smart_parameter_values s
                     LEFT JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
-                    WHERE s.vendor_id='$vid' && s.api_id='$api_id' && s.product_id='$pid' && s.status=1
+                    JOIN sas_apis api ON s.api_id=api.id AND s.vendor_id=api.vendor_id
+                    WHERE s.vendor_id='$vid' && s.product_id='$pid' && api.api_type='dd-data' && api.status=1 && s.status=1
                     ORDER BY CAST(s.val_2 AS UNSIGNED) ASC");
 
                 while($q && ($row = mysqli_fetch_assoc($q))){
+                    $row_dd_api_id = (int)($row["api_id"] ?? 0);
                     $descriptive_name = !empty($row["val_4"]) ? $row["val_4"] : $row["val_1"];
                     $p1_base = (float)$row["p1"];
                     $p3_base = (float)(($row["p3"] !== null && $row["p3"] !== '') ? $row["p3"] : $row["p1"]);
                     $validity = !empty($row["val_3"]) ? $row["val_3"] . ' Days' : 'Direct Data';
-                    $p1_res = function_exists('bc_promo_resolve_data_plan_price') ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, 'dd-data', (string)$pname, (string)$row["val_1"], $p1_base, 1, (int)$api_id) : ['is_promo' => false, 'effective_price' => $p1_base];
-                    $p3_res = function_exists('bc_promo_resolve_data_plan_price') ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, 'dd-data', (string)$pname, (string)$row["val_1"], $p3_base, 3, (int)$api_id) : ['is_promo' => false, 'effective_price' => $p3_base];
+                    $p1_res = function_exists('bc_promo_resolve_data_plan_price') ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, 'dd-data', (string)$pname, (string)$row["val_1"], $p1_base, 1, $row_dd_api_id) : ['is_promo' => false, 'effective_price' => $p1_base];
+                    $p3_res = function_exists('bc_promo_resolve_data_plan_price') ? bc_promo_resolve_data_plan_price($connection_server, (int)$vid, 'dd-data', (string)$pname, (string)$row["val_1"], $p3_base, 3, $row_dd_api_id) : ['is_promo' => false, 'effective_price' => $p3_base];
                     $p1_sav = max(0.0, $p1_base - (float)$p1_res['effective_price']);
                     $p3_sav = max(0.0, $p3_base - (float)$p3_res['effective_price']);
                     $p1_cell = !empty($p1_res['is_promo'])
