@@ -457,9 +457,8 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 						<a class="nav-link api-link" href="#ai-service">AI Assistant Service</a>
 					</nav>
 
-					<h6 class="text-uppercase text-muted fw-bold mb-3 mt-4 small">Mobile &amp; Auxiliary</h6>
+					<h6 class="text-uppercase text-muted fw-bold mb-3 mt-4 small">Auxiliary</h6>
 					<nav class="nav flex-column">
-						<a class="nav-link api-link" href="#mobile-app">APP &amp; Auth Endpoints</a>
 						<a class="nav-link api-link" href="#auxiliary-endpoints">Webhooks, USSD &amp; KYC</a>
 					</nav>
 				</div>
@@ -486,6 +485,18 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 					<div class="card-body">
 						<h3 class="fw-bold section-title">Authentication</h3>
 						<p>To access our endpoints, every request must include your <code>api_key</code>. This key acts as your identity and authorization token.</p>
+						<div class="alert alert-warning border-0 rounded-4 mb-4">
+							<div class="fw-bold mb-1">Request format</div>
+							<p class="small mb-2">Send the key as the <code>api_key</code> field in the JSON request body. Do not place the private key in a URL or expose it in public client-side code.</p>
+						</div>
+						<pre class="position-relative"><button class="copy-btn" onclick="copyText('JSON copied', this.nextElementSibling.innerText)"><i class="bi bi-clipboard"></i></button><code>{
+  "api_key": "&lt;PRIVATE_API_KEY_REDACTED&gt;",
+  "network": "mtn",
+  "phone_number": "08012345678",
+  "type": "sme-data",
+  "quantity": "500"
+}</code></pre>
+						<p class="small text-muted mb-0"><code>Content-Type: application/json</code> is required for JSON POST requests.</p>
 
 						<?php
 							$api_domain_notice = $_SESSION['api_domain_notice'] ?? null;
@@ -1683,116 +1694,6 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 							<div id="test-ai-res" class="test-response">
 								<pre><code class="language-json"></code></pre>
 							</div>
-						</div>
-					</div>
-				</div>
-
-				<!-- Mobile APP API -->
-				<div id="mobile-app" class="card card-api">
-					<div class="card-body">
-						<h3 class="fw-bold section-title">Mobile APK Integration</h3>
-						<p>Use these endpoints to build a native mobile application (Android/iOS) for your platform. These endpoints support registration, login, and profile management.</p>
-
-						<div class="alert alert-info py-3 border-0 rounded-4 shadow-sm mb-4">
-							<h6 class="fw-bold"><i class="bi bi-rocket-takeoff me-2"></i>Futuristic Mobile Architecture</h6>
-							<p class="small mb-3">Our mobile API is designed for **Futuristic UI/UX** layouts. It supports glassmorphism designs, real-time shimmer animations, and biometric security.</p>
-							<ul class="small mb-0">
-								<li><a href="/web/api/MOBILE_APP_SPEC.md" target="_blank" class="fw-bold">Full Mobile API Spec (v2.0)</a></li>
-								<li><a href="/web/api/MOBILE_APP_ANDROID_STUDIO.md" target="_blank" class="fw-bold">Android Studio Local Setup Guide</a></li>
-								<li class="mt-2 text-primary"><b>New:</b> Professional Kotlin Source Code (DGV6.7-Futuristic) is now available in <code>/DG6-Android</code> for GitHub compilation.</li>
-							</ul>
-						</div>
-
-						<h5 class="fw-bold mt-4 mb-3">1. Registration</h5>
-						<div class="endpoint-box">
-							<span class="badge-method badge-post">POST</span>
-							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/register.php</span>
-						</div>
-						<p class="small text-muted">Parameters: <code>user</code>, <code>pass</code>, <code>first</code>, <code>last</code>, <code>email</code>, <code>phone</code>, <code>address</code>.</p>
-
-						<h5 class="fw-bold mt-4 mb-3">2. Login (Bearer App Token)</h5>
-						<div class="endpoint-box">
-							<span class="badge-method badge-post">POST</span>
-							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/login.php</span>
-						</div>
-						<p class="small text-muted">Parameters: <code>user</code>, <code>pass</code>. Restricted to Personal accounts. Returns a revocable <code>app_token</code> (or prompts for <code>/web/api/login-otp.php</code> when login OTP is enabled). Send <code>Authorization: Bearer &lt;app_token&gt;</code> (or <code>X-App-Token</code>) on subsequent mobile API requests; raw <code>api_key</code> values are not issued to mobile clients.</p>
-
-						<h5 class="fw-bold mt-4 mb-3">3. Biometric Verification</h5>
-						<div class="endpoint-box">
-							<span class="badge-method badge-post">POST</span>
-							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/biometric.php?action=verify_mobile_login</span>
-						</div>
-						<p class="small text-muted">Used for native mobile app login. Requires <code>Authorization: Bearer &lt;app_token&gt;</code> header and <code>username</code>.</p>
-
-						<h5 class="fw-bold mt-4 mb-3">4. Unified Services Fetcher</h5>
-						<div class="endpoint-box">
-							<span class="badge-method badge-post">POST</span>
-							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/services.php</span>
-						</div>
-						<p class="small text-muted">Requires <code>Authorization: Bearer &lt;app_token&gt;</code> (for mobile Personal accounts) or an approved Business <code>api_key</code>. Returns all enabled services and their corresponding plan lists for the dashboard.</p>
-
-						<h5 class="fw-bold mt-4 mb-3">5. KYC Identity Verification</h5>
-						<div class="endpoint-box">
-							<span class="badge-method badge-post">POST</span>
-							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/kyc.php</span>
-						</div>
-						<p class="small text-muted">Used for KYC status and identity document submission. Requires <code>Authorization: Bearer &lt;app_token&gt;</code> (or an approved Business <code>api_key</code>) and supports <code>multipart/form-data</code> file uploads.</p>
-
-						<h5 class="fw-bold mt-4 mb-3">6. Payment Gateway Webhooks</h5>
-						<p class="small text-muted">Use these URLs in your gateway provider dashboards. They automatically credit user wallets upon successful payment notifications.</p>
-
-						<div class="table-responsive">
-							<table class="table table-sm small table-bordered">
-								<thead class="bg-light">
-									<tr><th>Provider</th><th>Webhook URL</th><th>Security Method</th></tr>
-								</thead>
-								<tbody>
-									<tr>
-										<td>Aggregator (Provider) — Rail 3</td>
-										<td><code><?php echo $web_http_host; ?>/users-flutterwave.php</code></td>
-										<td>HTTP_VERIF_HASH</td>
-									</tr>
-									<tr>
-										<td>Aggregator (Provider) — Rail 2</td>
-										<td><code><?php echo $web_http_host; ?>/users-paystack.php</code></td>
-										<td>X-Paystack-Signature</td>
-									</tr>
-									<tr>
-										<td>Aggregator (Provider) — Rail 1</td>
-										<td><code><?php echo $web_http_host; ?>/users-monnify.php</code></td>
-										<td>monnify-signature</td>
-									</tr>
-									<tr>
-										<td>Aggregator (Provider) — Rail 5</td>
-										<td><code><?php echo $web_http_host; ?>/users-payhub.php</code></td>
-										<td>Secret Hash Verification</td>
-									</tr>
-								</tbody>
-							</table>
-						</div>
-
-						<h5 class="fw-bold mt-4 mb-3">7. Mobile Account, Security &amp; Onboarding Endpoints</h5>
-						<div class="table-responsive">
-							<table class="table table-sm small table-bordered">
-								<thead class="bg-light">
-									<tr><th>Endpoint</th><th>Purpose</th><th>Key Parameters</th></tr>
-								</thead>
-								<tbody>
-									<tr><td><code>/web/api/app-update.php</code></td><td>Latest mobile APK/iOS build metadata</td><td>—</td></tr>
-									<tr><td><code>/web/api/mobile-home.php</code></td><td>Home dashboard summary &amp; quick services</td><td><code>api_key</code> / Bearer token</td></tr>
-									<tr><td><code>/web/api/account-settings.php</code></td><td>Update profile details &amp; account preferences</td><td><code>firstname</code>, <code>lastname</code>, <code>home_address</code>, <code>pin</code></td></tr>
-									<tr><td><code>/web/api/set-pin.php</code></td><td>Create or rotate 4-digit transaction PIN</td><td><code>api_key</code>, <code>pin</code>, <code>current_pin</code>/<code>old_pin</code></td></tr>
-									<tr><td><code>/web/api/totp-setup.php</code></td><td>Authenticator TOTP enrollment &amp; verification</td><td><code>api_key</code>, <code>action</code>, <code>totp_code</code>, <code>email_code</code>, <code>pin</code></td></tr>
-									<tr><td><code>/web/api/security-quest.php</code></td><td>Manage security recovery question</td><td><code>action</code>, <code>quest_id</code>, <code>answer</code>, <code>password</code></td></tr>
-									<tr><td><code>/web/api/register-device.php</code></td><td>Register FCM push notification token</td><td><code>api_key</code>, <code>fcm_token</code></td></tr>
-									<tr><td><code>/web/api/refresh-token.php</code></td><td>Rotate active mobile Bearer token</td><td><code>app_token</code></td></tr>
-									<tr><td><code>/web/api/logout.php</code></td><td>Revoke active mobile session token</td><td>Bearer token</td></tr>
-									<tr><td><code>/web/api/forgot-password.php</code></td><td>Password reset OTP &amp; confirmation</td><td><code>user</code>/<code>username</code>, <code>otp</code>, <code>new_password</code></td></tr>
-									<tr><td><code>/web/api/send-reg-otp.php</code>, <code>/web/api/register-otp.php</code>, <code>/web/api/verify-reg-otp.php</code></td><td>Registration email/SMS OTP verification flow</td><td><code>email</code>/<code>user</code>, <code>registration_token</code>, <code>otp</code></td></tr>
-									<tr><td><code>/web/api/share-fund-otp.php</code></td><td>Step-up OTP challenge for Share Fund transfers</td><td><code>api_key</code>, <code>user</code>, <code>amount</code>, <code>pin</code></td></tr>
-									<tr><td><code>/web/api/theme.php</code></td><td>Vendor mobile UI theme configuration</td><td>—</td></tr>
-								</tbody>
-							</table>
 						</div>
 					</div>
 				</div>
