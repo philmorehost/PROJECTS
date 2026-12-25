@@ -172,10 +172,13 @@ with a `throttle` router action, and the vendor-neutral adapter contract
 (the FlowFi side of the contract is complete) and guest user accounts.
 
 The first-run installer is served from `/install/` by the `public/` document root.
-It validates License Manager keys server-side, writes database settings to the
-private project-root `.env`, imports `database/schema.sql`, creates the initial
-administrator, and stores the license key in `app_settings`. Preserve the database
-and `.env` during code updates. Administrator sessions require HTTPS in production.
+For hosts that require the project root as document root, a root `index.php` front
+controller and `.htaccess` route requests into `public/` and disable directory
+listings. The installer validates License Manager keys server-side, writes database
+settings to the private project-root `.env`, imports `database/schema.sql`, creates
+the initial administrator, and stores the license key in `app_settings`. Preserve
+the database and `.env` during code updates. Administrator sessions require HTTPS
+in production.
 
 **Phase 3 — WiFi access:** Guest accounts and sessions, router/captive-portal
 adapter, quota and expiry enforcement, and venue/device management.

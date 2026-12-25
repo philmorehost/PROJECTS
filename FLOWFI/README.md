@@ -18,8 +18,12 @@ accounting and access-policy API.
 
 1. Create an empty MySQL database and a database user with permission to create and
    update tables. The installer imports the schema but does not create databases.
-2. Configure the web server document root as `public/` (not the project root). Visit
-   the site root; if installation is incomplete it opens the four-stage installer.
+2. Prefer setting the web server document root to `public/`. If your shared host
+   requires the project root, the root `index.php` and `.htaccess` route requests
+   into `public/`, disable directory listings, and block direct access to private
+   project files. Ensure the host uploads hidden files such as `.htaccess` and
+   supports Apache-compatible rewrite rules. Visit the site root; if installation
+   is incomplete it opens the four-stage installer.
 3. Ensure the project root can write a private `.env` file during setup. It is
    outside `public/`; the installer stores database connection settings there.
 4. Verify the License Manager key for the domain, connect the database, create the
