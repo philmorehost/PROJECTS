@@ -266,6 +266,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $error_msg = 'Failed to purge whitelist history: ' . $e->getMessage();
                     }
                 }
+            } elseif ($action === 'purge_all_devices') {
+                $confirm = trim((string)($_POST['confirm_text'] ?? ''));
+                if ($confirm !== 'CLEAR DEVICES') {
+                    $error_msg = 'Bulk purge confirmation failed. Type exactly CLEAR DEVICES to confirm.';
+                } else {
+                    try {
+                        $cntDevices = (int)$db->query("SELECT COUNT(*) FROM security_blocks WHERE block_type = 'device'")->fetchColumn();
+                        $cntSight = 0;
+                        try { $cntSight = (int)$db->query("SELECT COUNT(*) FROM security_device_sightings WHERE device_hash != ''")->fetchColumn(); } catch (\Throwable $e2) {}
+                        $db->exec("DELETE FROM security_blocks WHERE block_type = 'device'");
+                        // Clear device sightings, keep IP-only sightings
+                        try {
+                            $db->exec("DELETE FROM security_device_sightings WHERE device_hash != '' AND device_hash IS NOT NULL");
+                        } catch (\Throwable $e2) {}
+                        // Clear device-related user ledger if needed but keep for audit
+                        log_security_event('admin_purged_all_devices', "Admin purged all blocked devices via PIN+OTP: {$cntDevices} device block(s) + {$cntSight} device sighting(s) cleared.", 'warning', (int)$user['id']);
+                        $success_msg = "All blocked devices cleared: {$cntDevices} device block(s) and {$cntSight} device sighting(s) purged securely. Devices can now freely access.";
+                    } catch (\Throwable $e) {
+                        $error_msg = 'Failed to purge blocked devices: ' . $e->getMessage();
+                    }
+                }
+            } elseif ($action === 'purge_all_ips') {
+                $confirm = trim((string)($_POST['confirm_text'] ?? ''));
+                if ($confirm !== 'CLEAR IPS') {
+                    $error_msg = 'Bulk purge confirmation failed. Type exactly CLEAR IPS to confirm.';
+                } else {
+                    try {
+                        $cntIps = (int)$db->query("SELECT COUNT(*) FROM security_blocks WHERE block_type IN ('ip','cidr')")->fetchColumn();
+                        $cntSight = 0;
+                        try { $cntSight = (int)$db->query("SELECT COUNT(*) FROM security_device_sightings WHERE ip_address != ''")->fetchColumn(); } catch (\Throwable $e2) {}
+                        $db->exec("DELETE FROM security_blocks WHERE block_type IN ('ip','cidr')");
+                        try { $db->exec("DELETE FROM security_device_sightings WHERE ip_address != ''"); } catch (\Throwable $e2) {}
+                        try { $db->exec("DELETE FROM security_rate_limits WHERE ip_address != ''"); } catch (\Throwable $e2) {}
+                        log_security_event('admin_purged_all_ips', "Admin purged all blocked IPs/pools via PIN+OTP: {$cntIps} IP/CIDR block(s) + {$cntSight} IP sighting(s) cleared.", 'warning', (int)$user['id']);
+                        $success_msg = "All blocked IPs cleared: {$cntIps} IP/CIDR block(s) and {$cntSight} IP sighting(s) purged securely. IPs can now freely access.";
+                    } catch (\Throwable $e) {
+                        $error_msg = 'Failed to purge blocked IPs: ' . $e->getMessage();
+                    }
+                }
+            } elseif ($action === 'purge_all_ips_devices') {
+                $confirm = trim((string)($_POST['confirm_text'] ?? ''));
+                if ($confirm !== 'CLEAR IPS DEVICES') {
+                    $error_msg = 'Bulk purge confirmation failed. Type exactly CLEAR IPS DEVICES to confirm.';
+                } else {
+                    try {
+                        $cntAll = (int)$db->query("SELECT COUNT(*) FROM security_blocks WHERE block_type IN ('ip','cidr','device')")->fetchColumn();
+                        $cntSight = 0;
+                        try { $cntSight = (int)$db->query("SELECT COUNT(*) FROM security_device_sightings")->fetchColumn(); } catch (\Throwable $e2) {}
+                        $db->exec("DELETE FROM security_blocks WHERE block_type IN ('ip','cidr','device')");
+                        try { $db->exec("DELETE FROM security_device_sightings"); } catch (\Throwable $e2) {}
+                        try { $db->exec("DELETE FROM security_rate_limits"); } catch (\Throwable $e2) {}
+                        log_security_event('admin_purged_all_ips_devices', "Admin purged all blocked IPs & devices via PIN+OTP: {$cntAll} block(s) + {$cntSight} sighting(s) cleared.", 'warning', (int)$user['id']);
+                        $success_msg = "All blocked IPs & devices cleared: {$cntAll} block(s) and {$cntSight} sighting(s) purged securely. All can now freely access.";
+                    } catch (\Throwable $e) {
+                        $error_msg = 'Failed to purge blocked IPs & devices: ' . $e->getMessage();
+                    }
+                }
             } elseif ($action === 'remove_merchant_watchlist') {
                 $merchantIdentifier = trim((string)($_POST['merchant_identifier'] ?? ''));
                 $confirm = trim((string)($_POST['confirm_text'] ?? ''));
@@ -791,6 +848,55 @@ include '../includes/dashboard-head.php';
                     <div class="px-6 pb-4 text-[11px] text-rose-700 text-center">All purges are audited to Security Audit Logs with your admin ID. Irreversible — use only if you intend to reset firewall history.</div>
                 </div>
 
+                <!-- Secure Bulk Clear: Blocked Devices & IPs -->
+                <?php
+                    // reuse totals already computed above; fallback if not set
+                    $dgTotalDevices = $totalDeviceBlocks ?? 0;
+                    $dgTotalIps = $totalIpBlocks ?? 0;
+                ?>
+                <div class="bg-white rounded-3xl border-2 border-amber-300 shadow-sm overflow-hidden">
+                    <div class="px-6 py-4 bg-amber-500 text-white flex items-center justify-between">
+                        <h3 class="font-bold flex items-center gap-2 text-sm"><i data-lucide="shield-off" class="w-4 h-4"></i> Bulk Clear Blocked Devices &amp; IPs — Secure (PIN + 2FA)</h3>
+                        <span class="text-[11px] bg-white/20 px-2 py-1 rounded-full"><?php echo $countDeviceBlocks; ?> devices · <?php echo ($countIpBlocks+$countCidrBlocks); ?> IPs/pools active</span>
+                    </div>
+                    <div class="p-6 grid md:grid-cols-3 gap-6">
+                        <div class="bg-amber-50 rounded-2xl border border-amber-200 p-5">
+                            <h4 class="font-bold text-amber-800 text-sm">Clear All Blocked Devices</h4>
+                            <p class="text-xs text-slate-500 mt-1">Removes all blocked devices (<?php echo $dgTotalDevices; ?> total · <?php echo $countDeviceBlocks; ?> active). Type <code class="bg-amber-100 px-1 rounded">CLEAR DEVICES</code>.</p>
+                            <form method="POST" class="mt-4 space-y-3" onsubmit="return confirm('Clear ALL '+<?php echo (int)$dgTotalDevices; ?>+' blocked devices?')">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="hidden" name="action" value="purge_all_devices">
+                                <input type="text" name="confirm_text" required placeholder="Type CLEAR DEVICES" class="w-full px-3 py-2.5 bg-white border border-amber-200 rounded-xl text-xs font-mono">
+                                <p class="text-[11px] text-amber-700">Requires PIN + OTP via bottom bar.</p>
+                                <button type="submit" class="w-full px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold text-xs">Clear Devices (PIN+2FA)</button>
+                            </form>
+                        </div>
+                        <div class="bg-sky-50 rounded-2xl border border-sky-200 p-5">
+                            <h4 class="font-bold text-sky-800 text-sm">Clear All Blocked IPs</h4>
+                            <p class="text-xs text-slate-500 mt-1">Removes all blocked IPs/pools (<?php echo $dgTotalIps; ?> total · <?php echo ($countIpBlocks+$countCidrBlocks); ?> active). Type <code class="bg-sky-100 px-1 rounded">CLEAR IPS</code>.</p>
+                            <form method="POST" class="mt-4 space-y-3" onsubmit="return confirm('Clear ALL '+<?php echo (int)$dgTotalIps; ?>+' blocked IPs/pools?')">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="hidden" name="action" value="purge_all_ips">
+                                <input type="text" name="confirm_text" required placeholder="Type CLEAR IPS" class="w-full px-3 py-2.5 bg-white border border-sky-200 rounded-xl text-xs font-mono">
+                                <p class="text-[11px] text-amber-700">Requires PIN + OTP via bottom bar.</p>
+                                <button type="submit" class="w-full px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-xs">Clear IPs (PIN+2FA)</button>
+                            </form>
+                        </div>
+                        <div class="bg-emerald-50 rounded-2xl border border-emerald-200 p-5">
+                            <h4 class="font-bold text-emerald-800 text-sm">Clear Both (IPs &amp; Devices)</h4>
+                            <p class="text-xs text-slate-500 mt-1">Fastest: clears both at once (<?php echo ($dgTotalIps+$dgTotalDevices); ?> total). Type <code class="bg-emerald-100 px-1 rounded">CLEAR IPS DEVICES</code>.</p>
+                            <form method="POST" class="mt-4 space-y-3" onsubmit="return confirm('Clear ALL '+<?php echo (int)($dgTotalIps+$dgTotalDevices); ?>+' IPs+devices?')">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="hidden" name="action" value="purge_all_ips_devices">
+                                <input type="text" name="confirm_text" required placeholder="Type CLEAR IPS DEVICES" class="w-full px-3 py-2.5 bg-white border border-emerald-200 rounded-xl text-xs font-mono">
+                                <p class="text-[11px] text-amber-700">Requires PIN + OTP via bottom bar.</p>
+                                <button type="submit" class="w-full px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs">Clear IPs &amp; Devices (PIN+2FA)</button>
+                            </form>
+                        </div>
+                    </div>
+                    <div class="px-6 pb-4 text-[11px] text-amber-700 text-center">Audited to Security Audit Logs. Use to let blocked clients freely access the website again.</div>
+                </div>
+
                 <!-- Merchant Security Watchlist Recovery — Secure Removal -->
                 <div class="bg-white rounded-3xl border-2 border-indigo-300 shadow-sm overflow-hidden">
                     <div class="px-6 py-4 bg-indigo-600 text-white">
@@ -1108,7 +1214,7 @@ include '../includes/dashboard-head.php';
             document.querySelectorAll('form[method="POST"]').forEach(f=>{
                 f.addEventListener('submit', (ev)=>{
                     const action = f.querySelector('input[name=action]')?.value || '';
-                    const needsStepup = ['unblock_firewall_entry','unblock_and_whitelist_entry','add_ip_whitelist','remove_ip_whitelist','unblock_user','manual_block','block_registration_domain','unblock_registration_domain','purge_all_blocks','purge_all_whitelist','self_rescue_unblock','remove_merchant_watchlist'].includes(action);
+                    const needsStepup = ['unblock_firewall_entry','unblock_and_whitelist_entry','add_ip_whitelist','remove_ip_whitelist','unblock_user','manual_block','block_registration_domain','unblock_registration_domain','purge_all_blocks','purge_all_whitelist','purge_all_devices','purge_all_ips','purge_all_ips_devices','self_rescue_unblock','remove_merchant_watchlist'].includes(action);
                     if (!needsStepup) return;
                     // If form already has its own stepup fields (self-rescue), skip global injection
                     if (f.querySelector('input[name=stepup_pin]') || f.querySelector('input[name=stepup_code]')) return;
