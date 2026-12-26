@@ -66,7 +66,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && $pageError === null) {
                     }
                 } catch (Throwable $exception) {
                     error_log('FlowFi password reset failed: ' . $exception->getMessage());
-                    $error = 'The password reset could not be processed. Try again.';
+                    $error = 'The password reset could not be processed. (' . $exception->getMessage() . ')';
                 }
             }
         } else {
