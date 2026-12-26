@@ -13,7 +13,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     exit;
 }
 $rawBody = file_get_contents('php://input');
-$secret = flowfi_env('PAYHUB_NGN_SECRET_KEY', '');
+$secret = flowfi_config('PAYHUB_NGN_SECRET_KEY', '');
 $signature = (string)($_SERVER['HTTP_X_PAYHUB_SIGNATURE'] ?? '');
 if (!is_string($rawBody) || $secret === '' || $signature === '') {
     http_response_code(401);

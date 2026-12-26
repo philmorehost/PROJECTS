@@ -46,20 +46,20 @@ try {
     }
 
     if ($gateway === 'payhub_ngn' && (
-        flowfi_env('PAYHUB_NGN_PUBLIC_KEY', '') === '' ||
-        flowfi_env('PAYHUB_NGN_SECRET_KEY', '') === ''
+        flowfi_config('PAYHUB_NGN_PUBLIC_KEY', '') === '' ||
+        flowfi_config('PAYHUB_NGN_SECRET_KEY', '') === ''
     )) {
         flowfi_json(['error' => 'NGN checkout is not configured yet. Please contact the venue.'], 503);
     }
     if ($gateway === 'blockpayne_crypto' && (
-        flowfi_env('BLOCKPAYNE_API_KEY', '') === '' ||
-        flowfi_env('BLOCKPAYNE_WEBHOOK_SECRET', '') === ''
+        flowfi_config('BLOCKPAYNE_API_KEY', '') === '' ||
+        flowfi_config('BLOCKPAYNE_WEBHOOK_SECRET', '') === ''
     )) {
         flowfi_json(['error' => 'Crypto checkout is not configured yet. Please contact the venue.'], 503);
     }
     if (
         $gateway === 'blockpayne_crypto' &&
-        !str_starts_with(rtrim((string)flowfi_env('APP_BASE_URL', ''), '/'), 'https://')
+        !str_starts_with(rtrim(flowfi_public_base_url(), '/'), 'https://')
     ) {
         flowfi_json(['error' => 'Crypto checkout requires the public HTTPS FlowFi URL to be configured.'], 503);
     }
@@ -174,7 +174,7 @@ try {
             'reference' => $reference,
             'amount_kobo' => $amountKobo,
             'email' => $email,
-            'public_key' => flowfi_env('PAYHUB_NGN_PUBLIC_KEY'),
+            'public_key' => flowfi_config('PAYHUB_NGN_PUBLIC_KEY'),
             'reused' => !empty($order['_reused']),
         ], 201);
     }

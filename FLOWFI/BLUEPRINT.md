@@ -167,7 +167,9 @@ mail()), payment reconciliation cron (`cron/reconcile.php`), mail worker
 (`cron/mail.php`), housekeeping (`cron/maintenance.php`), schema migrations, public
 status page (`/payment.php?ref=`), legal pages, sitemap and robots.txt, voucher
 batches with a redeem page, per-plan data-quota enforcement, per-plan speed caps
-with a `throttle` router action, and the vendor-neutral adapter contract
+with guest-facing download/upload labels and a `throttle` router action, admin
+database-backed SMTP and Payhub credential settings with copyable webhook URLs, and
+the vendor-neutral adapter contract
 (`docs/adapter-contract.md`). Still pending: a vendor-specific router/RADIUS adapter
 (the FlowFi side of the contract is complete) and guest user accounts.
 

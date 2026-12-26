@@ -52,6 +52,32 @@ check('duration 43200', flowfi_duration_label(43200) === '30 days');
 check('nonneg int', flowfi_nonnegative_integer('42') === 42);
 check('nonneg int rejects -1', flowfi_nonnegative_integer('-1') === null);
 check('nonneg int rejects float text', flowfi_nonnegative_integer('4.2') === null);
+check('speed label full speed', flowfi_speed_limit_label(null) === 'full speed');
+check('speed label sub-megabit', flowfi_speed_limit_label(512) === '512 kbps');
+check('speed label megabit', flowfi_speed_limit_label(2048) === '2.0 Mbps');
+
+$previousBaseUrl = getenv('APP_BASE_URL');
+$previousHost = $_SERVER['HTTP_HOST'] ?? null;
+$previousHttps = $_SERVER['HTTPS'] ?? null;
+putenv('APP_BASE_URL=');
+$_SERVER['HTTP_HOST'] = 'flowfi.example.test';
+$_SERVER['HTTPS'] = 'on';
+check('public base URL derives from HTTPS request', flowfi_public_base_url() === 'https://flowfi.example.test');
+if ($previousBaseUrl === false) {
+    putenv('APP_BASE_URL');
+} else {
+    putenv('APP_BASE_URL=' . $previousBaseUrl);
+}
+if ($previousHost === null) {
+    unset($_SERVER['HTTP_HOST']);
+} else {
+    $_SERVER['HTTP_HOST'] = $previousHost;
+}
+if ($previousHttps === null) {
+    unset($_SERVER['HTTPS']);
+} else {
+    $_SERVER['HTTPS'] = $previousHttps;
+}
 
 // ---- domain normalisation --------------------------------------------------
 check('domain lowercase', flowfi_normalize_license_domain('Example.COM') === 'example.com');

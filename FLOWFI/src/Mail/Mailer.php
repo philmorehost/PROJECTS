@@ -30,7 +30,7 @@ function flowfi_mail_encode_header(string $value): string
 
 function flowfi_mail_from_address(): string
 {
-    $from = trim((string)flowfi_env('MAIL_FROM_ADDRESS', ''));
+    $from = trim((string)flowfi_config('MAIL_FROM_ADDRESS', ''));
     if ($from !== '' && filter_var($from, FILTER_VALIDATE_EMAIL)) {
         return $from;
     }
@@ -41,7 +41,7 @@ function flowfi_mail_from_address(): string
 
 function flowfi_mail_from_name(): string
 {
-    $name = trim((string)flowfi_env('MAIL_FROM_NAME', ''));
+    $name = trim((string)flowfi_config('MAIL_FROM_NAME', ''));
     if ($name === '') {
         $name = flowfi_hotspot_name();
     }
@@ -76,14 +76,14 @@ function flowfi_mail_deliver(string $to, string $subject, string $body): array
     $encodedBody = base64_encode($body);
     $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
 
-    $smtpHost = trim((string)flowfi_env('SMTP_HOST', ''));
+    $smtpHost = trim((string)flowfi_config('SMTP_HOST', ''));
     if ($smtpHost !== '') {
         return flowfi_mail_smtp_send(
             $smtpHost,
-            (int)flowfi_env('SMTP_PORT', '587'),
-            (string)flowfi_env('SMTP_USERNAME', ''),
-            (string)flowfi_env('SMTP_PASSWORD', ''),
-            (string)flowfi_env('SMTP_ENCRYPTION', 'tls'),
+            (int)flowfi_config('SMTP_PORT', '587'),
+            (string)flowfi_config('SMTP_USERNAME', ''),
+            (string)flowfi_config('SMTP_PASSWORD', ''),
+            (string)flowfi_config('SMTP_ENCRYPTION', 'tls'),
             $fromAddress,
             $fromName,
             $to,

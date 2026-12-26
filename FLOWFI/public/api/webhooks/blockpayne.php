@@ -13,7 +13,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     exit;
 }
 $rawBody = file_get_contents('php://input');
-$secret = flowfi_env('BLOCKPAYNE_WEBHOOK_SECRET', '');
+$secret = flowfi_config('BLOCKPAYNE_WEBHOOK_SECRET', '');
 $signature = (string)($_SERVER['HTTP_X_BLOCKPAYNE_SIGNATURE'] ?? '');
 $eventHeader = (string)($_SERVER['HTTP_X_BLOCKPAYNE_EVENT'] ?? '');
 if (!is_string($rawBody) || $secret === '' || $signature === '') {

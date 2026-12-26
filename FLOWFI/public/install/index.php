@@ -33,7 +33,7 @@ if (!isset($_SESSION['flowfi_installer']) || !is_array($_SESSION['flowfi_install
 $installerState = &$_SESSION['flowfi_installer'];
 $installerState['stage'] = max(1, min(4, (int)($installerState['stage'] ?? 1)));
 $stage = $installerState['stage'];
-$notice = $installation['state'] === 'unavailable' && $stage > 1
+$notice = $installation['state'] === 'unavailable' && $stage > 2
     ? $installation['message']
     : null;
 $csrfToken = (string)($_SESSION['flowfi_install_csrf'] ?? '');
@@ -329,7 +329,7 @@ $adminEmail = (string)($installerState['admin_email'] ?? $submittedEmail);
                     <input id="license-key" name="license_key" type="password" autocomplete="off" required maxlength="255" placeholder="Enter your license key" <?= $requirementsPassed ? '' : 'disabled' ?>>
                     <label for="license-domain">Licensed domain</label>
                     <input id="license-domain" name="domain" type="text" inputmode="url" autocomplete="url" required maxlength="253" value="<?= flowfi_h($currentDomain) ?>" placeholder="example.com" <?= $requirementsPassed ? '' : 'disabled' ?>>
-                    <p class="form-hint">Use this site's hostname only—no scheme or path. The key is verified on this server and is never sent to browser JavaScript.</p>
+                    <p class="form-hint">Use this site's hostname only—no scheme or path. The key is verified on this server and held temporarily in your secure setup session; it is saved to the database after the database and schema step.</p>
                     <button class="button button-dark installer-submit" type="submit" <?= $requirementsPassed ? '' : 'disabled' ?>>Verify license & continue <span aria-hidden="true">→</span></button>
                 </form>
                 <div class="license-links">
@@ -339,7 +339,7 @@ $adminEmail = (string)($installerState['admin_email'] ?? $submittedEmail);
             <?php elseif ($stage === 2): ?>
                 <div class="stage-heading">
                     <span class="stage-index">02</span>
-                    <div><h2>Connect your database</h2><p>Choose an existing MySQL database. The installer will add FlowFi’s tables and starter plans without deleting existing data.</p></div>
+                    <div><h2>Connect your database</h2><p>Choose an existing MySQL database. The installer will add FlowFi’s tables and starter plans without deleting existing data, then save your verified license key in that database.</p></div>
                 </div>
                 <form method="post" class="installer-form">
                     <input type="hidden" name="csrf_token" value="<?= flowfi_h($csrfToken) ?>">
@@ -381,7 +381,7 @@ $adminEmail = (string)($installerState['admin_email'] ?? $submittedEmail);
                 <ol class="completion-steps">
                     <li><span>1</span><div><strong>Sign in as administrator</strong><small>Use the email and password you created at <code>/admin/login.php</code>.</small></div></li>
                     <li><span>2</span><div><strong>Review the router and AP checklists</strong><small>Choose the hardware you use and follow its guide. A compatible adapter is still required for live enforcement.</small></div></li>
-                    <li><span>3</span><div><strong>Configure your payment and hotspot settings</strong><small>Keep provider credentials in `.env`, verify your plans, and test with provider sandbox keys.</small></div></li>
+                    <li><span>3</span><div><strong>Configure your payment and hotspot settings</strong><small>Add provider credentials in Admin → Settings, verify your plans, and test with provider sandbox keys.</small></div></li>
                 </ol>
                 <a class="button button-dark installer-submit" href="/admin/login.php">Sign in to FlowFi admin <span aria-hidden="true">→</span></a>
             <?php endif; ?>

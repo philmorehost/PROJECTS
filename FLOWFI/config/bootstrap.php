@@ -82,6 +82,54 @@ function flowfi_process_environment_value(string $name): ?string
     return $value;
 }
 
+function flowfi_config(string $name, ?string $default = null): ?string
+{
+    if (!preg_match('/^[A-Z][A-Z0-9_]{0,55}$/', $name)) {
+        throw new InvalidArgumentException('Invalid application configuration name.');
+    }
+
+    static $cache = [];
+    if (array_key_exists($name, $cache)) {
+        return $cache[$name];
+    }
+
+    $storedValue = flowfi_setting(flowfi_db(), 'config_' . $name);
+    return $cache[$name] = $storedValue ?? flowfi_env($name, $default);
+}
+
+function flowfi_public_base_url(): string
+{
+    $configured = trim((string)flowfi_env('APP_BASE_URL', ''));
+    if ($configured !== '') {
+        $parts = parse_url($configured);
+        $host = is_array($parts) ? flowfi_normalize_license_domain((string)($parts['host'] ?? '')) : null;
+        if (
+            $host !== null &&
+            in_array(strtolower((string)($parts['scheme'] ?? '')), ['http', 'https'], true)
+        ) {
+            $port = isset($parts['port']) ? ':' . (int)$parts['port'] : '';
+            return strtolower((string)$parts['scheme']) . '://' . $host . $port;
+        }
+    }
+
+    $requestHost = (string)($_SERVER['HTTP_HOST'] ?? '');
+    if (
+        flowfi_env('FLOWFI_ADMIN_TRUSTED_HTTPS_PROXY', 'false') === 'true'
+        && !empty($_SERVER['HTTP_X_FORWARDED_HOST'])
+    ) {
+        $forwardedHosts = explode(',', (string)$_SERVER['HTTP_X_FORWARDED_HOST']);
+        $requestHost = trim($forwardedHosts[0]);
+    }
+    $parts = parse_url('https://' . $requestHost);
+    $host = is_array($parts) ? flowfi_normalize_license_domain((string)($parts['host'] ?? '')) : null;
+    if ($host === null) {
+        return '';
+    }
+
+    $port = isset($parts['port']) ? ':' . (int)$parts['port'] : '';
+    return (flowfi_request_is_https() ? 'https' : 'http') . '://' . $host . $port;
+}
+
 function flowfi_require_bearer(string $environmentKey): void
 {
     $expected = flowfi_env($environmentKey, '');
@@ -203,6 +251,16 @@ function flowfi_request_is_https(): bool
     $proxy = flowfi_env('FLOWFI_ADMIN_TRUSTED_HTTPS_PROXY', 'false') === 'true'
         && strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
     return $direct || $proxy;
+}
+
+function flowfi_speed_limit_label(?int $speedKbps): string
+{
+    if ($speedKbps === null) {
+        return 'full speed';
+    }
+    return $speedKbps < 1000
+        ? number_format($speedKbps) . ' kbps'
+        : number_format($speedKbps / 1000, 1) . ' Mbps';
 }
 
 function flowfi_client_ip(): string

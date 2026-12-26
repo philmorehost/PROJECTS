@@ -8,7 +8,7 @@ function flowfi_installation_state(): array
     } catch (Throwable $exception) {
         return [
             'state' => 'unavailable',
-            'message' => 'The configured database could not be reached. Check the database details before continuing.',
+            'message' => 'No configured database connection is available yet. Enter database details in the installer to continue.',
         ];
     }
 

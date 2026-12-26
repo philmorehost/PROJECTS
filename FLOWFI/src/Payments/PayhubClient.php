@@ -55,12 +55,12 @@ function flowfi_payhub_request(string $method, string $url, string $secret, ?arr
 
 function flowfi_create_crypto_invoice(array $order): array
 {
-    $key = flowfi_env('BLOCKPAYNE_API_KEY', '');
+    $key = flowfi_config('BLOCKPAYNE_API_KEY', '');
     if ($key === '') {
         throw new RuntimeException('Crypto checkout is not configured. Add the BlockPayne API key on the server.');
     }
     $baseUrl = 'https://blockpayne.payhub.com.ng/api/v1/invoices';
-    $base = rtrim((string)flowfi_env('APP_BASE_URL', ''), '/');
+    $base = rtrim(flowfi_public_base_url(), '/');
     if ($base === '' || !str_starts_with($base, 'https://')) {
         throw new RuntimeException('Set APP_BASE_URL to the public HTTPS FlowFi address before enabling crypto checkout.');
     }
@@ -80,7 +80,7 @@ function flowfi_create_crypto_invoice(array $order): array
 
 function flowfi_verify_crypto_invoice(string $invoiceId): array
 {
-    $key = flowfi_env('BLOCKPAYNE_API_KEY', '');
+    $key = flowfi_config('BLOCKPAYNE_API_KEY', '');
     if ($key === '') {
         throw new RuntimeException('Crypto checkout is not configured on the server.');
     }
@@ -114,7 +114,7 @@ function flowfi_amount_to_kobo(mixed $amount): ?int
 
 function flowfi_verify_ngn_transaction(string $reference): array
 {
-    $secret = flowfi_env('PAYHUB_NGN_SECRET_KEY', '');
+    $secret = flowfi_config('PAYHUB_NGN_SECRET_KEY', '');
     if ($secret === '') {
         throw new RuntimeException('NGN checkout is not configured on the server.');
     }
@@ -170,7 +170,7 @@ function flowfi_ngn_order_matches(array $order, array $result, ?string $expected
  */
 function flowfi_initialize_ngn_checkout(array $order, string $customerName = ''): array
 {
-    $secret = flowfi_env('PAYHUB_NGN_SECRET_KEY', '');
+    $secret = flowfi_config('PAYHUB_NGN_SECRET_KEY', '');
     if ($secret === '') {
         throw new RuntimeException('NGN checkout is not configured on the server.');
     }

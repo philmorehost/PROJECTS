@@ -25,7 +25,7 @@ $databaseReady = true;
 $licenseError = null;
 try {
     $packages = flowfi_db()->query(
-        'SELECT id, name, description, price_kobo, duration_minutes, data_limit_mb
+        'SELECT id, name, description, price_kobo, duration_minutes, data_limit_mb, speed_down_kbps, speed_up_kbps
          FROM packages WHERE is_active = 1 ORDER BY sort_order, id'
     )->fetchAll();
 } catch (FlowFiLicenseException $exception) {
@@ -213,6 +213,8 @@ $structuredJson = json_encode($structuredData, JSON_UNESCAPED_SLASHES | JSON_UNE
                                 <div class="plan-includes">
                                     <span><span aria-hidden="true">✓</span> <?= flowfi_h(flowfi_duration_label((int)$package['duration_minutes'])) ?> online</span>
                                     <span><span aria-hidden="true">✓</span> <?= $package['data_limit_mb'] === null ? 'Unlimited data' : flowfi_h(number_format(((float)$package['data_limit_mb']) / 1024, 0) . ' GB data') ?></span>
+                                    <span><span aria-hidden="true">✓</span> Download <?= flowfi_h(flowfi_speed_limit_label($package['speed_down_kbps'] === null ? null : (int)$package['speed_down_kbps'])) ?></span>
+                                    <span><span aria-hidden="true">✓</span> Upload <?= flowfi_h(flowfi_speed_limit_label($package['speed_up_kbps'] === null ? null : (int)$package['speed_up_kbps'])) ?></span>
                                     <span><span aria-hidden="true">✓</span> Secure checkout</span>
                                 </div>
                                 <button class="button plan-button<?= $featured ? ' button-dark' : ' button-light' ?>"

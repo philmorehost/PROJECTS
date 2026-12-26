@@ -18,6 +18,21 @@ $flash = (string)($_SESSION['flowfi_admin_flash'] ?? '');
 unset($_SESSION['flowfi_admin_flash']);
 
 $siteTitle = flowfi_setting_or_default($db, 'site_title', flowfi_hotspot_name());
+$integrationSecrets = [
+    'PAYHUB_NGN_PUBLIC_KEY' => 'Payhub merchant public key',
+    'PAYHUB_NGN_SECRET_KEY' => 'Payhub merchant secret key',
+    'BLOCKPAYNE_API_KEY' => 'BlockPayne API key',
+    'BLOCKPAYNE_WEBHOOK_SECRET' => 'BlockPayne webhook signing secret',
+    'SMTP_PASSWORD' => 'SMTP password',
+];
+$integrationForm = [
+    'SMTP_HOST' => (string)flowfi_config('SMTP_HOST', ''),
+    'SMTP_PORT' => (string)flowfi_config('SMTP_PORT', '587'),
+    'SMTP_ENCRYPTION' => (string)flowfi_config('SMTP_ENCRYPTION', 'tls'),
+    'SMTP_USERNAME' => (string)flowfi_config('SMTP_USERNAME', ''),
+    'MAIL_FROM_ADDRESS' => (string)flowfi_config('MAIL_FROM_ADDRESS', ''),
+    'MAIL_FROM_NAME' => (string)flowfi_config('MAIL_FROM_NAME', ''),
+];
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $postedToken = is_string($_POST['csrf_token'] ?? null) ? (string)$_POST['csrf_token'] : '';
@@ -27,7 +42,95 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
     $action = (string)($_POST['action'] ?? '');
 
-    if ($action === 'save_brand') {
+    if ($action === 'save_integrations') {
+        $postedConfig = is_array($_POST['config'] ?? null) ? $_POST['config'] : [];
+        $clearSecrets = is_array($_POST['clear'] ?? null) ? $_POST['clear'] : [];
+        foreach (array_keys($integrationForm) as $key) {
+            $integrationForm[$key] = is_string($postedConfig[$key] ?? null)
+                ? trim((string)$postedConfig[$key])
+                : '';
+        }
+
+        if (
+            $integrationForm['SMTP_HOST'] !== '' &&
+            (
+                strlen($integrationForm['SMTP_HOST']) > 255 ||
+                !preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/', $integrationForm['SMTP_HOST'])
+            )
+        ) {
+            $errors[] = 'Enter a valid SMTP hostname, or leave it blank to use PHP mail().';
+        }
+        $smtpPort = filter_var($integrationForm['SMTP_PORT'], FILTER_VALIDATE_INT);
+        if ($smtpPort === false || $smtpPort < 1 || $smtpPort > 65535) {
+            $errors[] = 'SMTP port must be between 1 and 65535.';
+        }
+        if (!in_array($integrationForm['SMTP_ENCRYPTION'], ['tls', 'ssl', 'none'], true)) {
+            $errors[] = 'Choose TLS, SSL, or no SMTP encryption.';
+        }
+        foreach (['SMTP_USERNAME' => 254, 'MAIL_FROM_NAME' => 100] as $key => $limit) {
+            if (
+                strlen($integrationForm[$key]) > $limit ||
+                preg_match('/[\x00-\x1F\x7F]/', $integrationForm[$key])
+            ) {
+                $errors[] = 'Check the SMTP username and sender name fields.';
+                break;
+            }
+        }
+        $fromAddress = $integrationForm['MAIL_FROM_ADDRESS'];
+        if (
+            $fromAddress !== '' &&
+            (strlen($fromAddress) > 254 || filter_var($fromAddress, FILTER_VALIDATE_EMAIL) === false)
+        ) {
+            $errors[] = 'Enter a valid sender email address, or leave it blank for the default.';
+        }
+
+        $settingsToSave = [
+            'config_SMTP_HOST' => $integrationForm['SMTP_HOST'],
+            'config_SMTP_PORT' => (string)$smtpPort,
+            'config_SMTP_ENCRYPTION' => $integrationForm['SMTP_ENCRYPTION'],
+            'config_SMTP_USERNAME' => $integrationForm['SMTP_USERNAME'],
+            'config_MAIL_FROM_ADDRESS' => $fromAddress,
+            'config_MAIL_FROM_NAME' => $integrationForm['MAIL_FROM_NAME'],
+        ];
+        foreach ($integrationSecrets as $key => $label) {
+            $secretInput = $postedConfig[$key] ?? null;
+            $submittedSecret = is_string($secretInput)
+                ? ($key === 'SMTP_PASSWORD' ? $secretInput : trim($secretInput))
+                : '';
+            $clearSecret = isset($clearSecrets[$key]) && $clearSecrets[$key] === '1';
+            if ($submittedSecret !== '' && (strlen($submittedSecret) > 2048 || preg_match('/[\x00-\x1F\x7F]/', $submittedSecret))) {
+                $errors[] = 'Check the ' . $label . ' value.';
+            } elseif ($submittedSecret !== '') {
+                $settingsToSave['config_' . $key] = $submittedSecret;
+            } elseif ($clearSecret) {
+                $settingsToSave['config_' . $key] = '';
+            }
+        }
+
+        if (!$errors) {
+            try {
+                $db->beginTransaction();
+                flowfi_save_settings($db, $settingsToSave);
+                $db->commit();
+                flowfi_admin_audit(
+                    $db,
+                    (int)$admin['id'],
+                    (string)$admin['email'],
+                    'settings_integrations',
+                    'Updated SMTP and payment gateway configuration'
+                );
+                $_SESSION['flowfi_admin_flash'] = 'Server integrations saved. Secret values are not displayed.';
+                header('Location: /admin/settings.php');
+                exit;
+            } catch (Throwable $exception) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                error_log('FlowFi integration settings save failed: ' . $exception->getMessage());
+                $errors[] = 'The server integration settings could not be saved. Please try again.';
+            }
+        }
+    } elseif ($action === 'save_brand') {
         $title = trim((string)($_POST['site_title'] ?? ''));
         if ($title === '' || flowfi_strlen($title) > 60) {
             $errors[] = 'Enter a venue name between 1 and 60 characters.';
@@ -65,16 +168,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 $hotspotName = $siteTitle;
 
 $envChecks = [
-    'APP_BASE_URL' => flowfi_env('APP_BASE_URL', '') !== '',
-    'PAYHUB_NGN_PUBLIC_KEY' => flowfi_env('PAYHUB_NGN_PUBLIC_KEY', '') !== '',
-    'PAYHUB_NGN_SECRET_KEY' => flowfi_env('PAYHUB_NGN_SECRET_KEY', '') !== '',
-    'BLOCKPAYNE_API_KEY' => flowfi_env('BLOCKPAYNE_API_KEY', '') !== '',
-    'BLOCKPAYNE_WEBHOOK_SECRET' => flowfi_env('BLOCKPAYNE_WEBHOOK_SECRET', '') !== '',
+    'PAYHUB_NGN_PUBLIC_KEY' => flowfi_config('PAYHUB_NGN_PUBLIC_KEY', '') !== '',
+    'PAYHUB_NGN_SECRET_KEY' => flowfi_config('PAYHUB_NGN_SECRET_KEY', '') !== '',
+    'BLOCKPAYNE_API_KEY' => flowfi_config('BLOCKPAYNE_API_KEY', '') !== '',
+    'BLOCKPAYNE_WEBHOOK_SECRET' => flowfi_config('BLOCKPAYNE_WEBHOOK_SECRET', '') !== '',
+    'SMTP_USERNAME' => flowfi_config('SMTP_USERNAME', '') !== '',
+    'SMTP_PASSWORD' => flowfi_config('SMTP_PASSWORD', '') !== '',
     'FLOWFI_ROUTER_WEBHOOK_SECRET' => flowfi_env('FLOWFI_ROUTER_WEBHOOK_SECRET', '') !== '',
     'FLOWFI_ROUTER_API_KEY' => flowfi_env('FLOWFI_ROUTER_API_KEY', '') !== '',
     'FLOWFI_SYSTEMS_API_KEY' => flowfi_env('FLOWFI_SYSTEMS_API_KEY', '') !== '',
-    'SMTP_HOST (or PHP mail())' => flowfi_env('SMTP_HOST', '') !== '',
+    'SMTP_HOST (or PHP mail())' => flowfi_config('SMTP_HOST', '') !== '',
 ];
+$webhookBase = rtrim(flowfi_public_base_url(), '/');
+$payhubWebhookUrl = $webhookBase !== '' ? $webhookBase . '/api/webhooks/payhub-ngn.php' : '';
+$blockpayneWebhookUrl = $webhookBase !== '' ? $webhookBase . '/api/webhooks/blockpayne.php' : '';
 ?>
 <!doctype html>
 <html lang="en">
@@ -94,7 +201,7 @@ $envChecks = [
         <div>
             <span class="section-kicker">CONFIGURATION</span>
             <h1>Settings</h1>
-            <p class="admin-sub">Secrets live in the private <code>.env</code> file on the server and are never shown in the browser.</p>
+            <p class="admin-sub">Integration credentials are stored server-side and never shown again after saving. Existing private <code>.env</code> credentials are also supported.</p>
         </div>
     </section>
 
@@ -131,14 +238,84 @@ $envChecks = [
     </div>
 
     <div class="admin-panel">
-        <div class="admin-panel-head"><h2>Server configuration</h2><span class="admin-panel-link">.env status</span></div>
+        <div class="admin-panel-head"><h2>Server configuration</h2><span class="admin-panel-link">SMTP &amp; payment gateways</span></div>
+        <p class="admin-hint">Add your credentials here; secrets are stored server-side and never shown again. Leave a secret blank to keep its current value. Check “Remove saved value” to clear it. Existing private <code>.env</code> values remain as fallbacks until you save or clear a value here.</p>
+        <form method="post" action="/admin/settings.php" class="admin-form integration-form">
+            <input type="hidden" name="csrf_token" value="<?= flowfi_h($csrf) ?>">
+            <input type="hidden" name="action" value="save_integrations">
+            <div class="integration-section">
+                <h3>SMTP email</h3>
+                <div class="admin-form-row">
+                    <div><label for="smtp-host">SMTP host</label><input id="smtp-host" name="config[SMTP_HOST]" type="text" maxlength="255" value="<?= flowfi_h($integrationForm['SMTP_HOST']) ?>" placeholder="smtp.example.com"></div>
+                    <div><label for="smtp-port">SMTP port</label><input id="smtp-port" name="config[SMTP_PORT]" type="number" min="1" max="65535" required value="<?= flowfi_h($integrationForm['SMTP_PORT']) ?>"></div>
+                </div>
+                <div class="admin-form-row">
+                    <div><label for="smtp-encryption">Encryption</label><select id="smtp-encryption" name="config[SMTP_ENCRYPTION]">
+                        <option value="tls"<?= $integrationForm['SMTP_ENCRYPTION'] === 'tls' ? ' selected' : '' ?>>STARTTLS (recommended)</option>
+                        <option value="ssl"<?= $integrationForm['SMTP_ENCRYPTION'] === 'ssl' ? ' selected' : '' ?>>SSL/TLS</option>
+                        <option value="none"<?= $integrationForm['SMTP_ENCRYPTION'] === 'none' ? ' selected' : '' ?>>None</option>
+                    </select></div>
+                    <div><label for="smtp-username">SMTP username</label><input id="smtp-username" name="config[SMTP_USERNAME]" type="text" maxlength="254" value="<?= flowfi_h($integrationForm['SMTP_USERNAME']) ?>" autocomplete="username"></div>
+                </div>
+                <label for="smtp-password">SMTP password</label>
+                <input id="smtp-password" name="config[SMTP_PASSWORD]" type="password" maxlength="2048" autocomplete="new-password" placeholder="Leave blank to keep current password">
+                <label class="admin-check"><input type="checkbox" name="clear[SMTP_PASSWORD]" value="1"> Remove saved SMTP password</label>
+                <div class="admin-form-row">
+                    <div><label for="mail-from-address">Sender email</label><input id="mail-from-address" name="config[MAIL_FROM_ADDRESS]" type="email" maxlength="254" value="<?= flowfi_h($integrationForm['MAIL_FROM_ADDRESS']) ?>" placeholder="no-reply@example.com"></div>
+                    <div><label for="mail-from-name">Sender name</label><input id="mail-from-name" name="config[MAIL_FROM_NAME]" type="text" maxlength="100" value="<?= flowfi_h($integrationForm['MAIL_FROM_NAME']) ?>" placeholder="<?= flowfi_h($siteTitle) ?>"></div>
+                </div>
+                <p class="admin-hint">Leave SMTP host blank to use the server’s PHP mail transport.</p>
+            </div>
+            <div class="integration-section">
+                <h3>Payhub NGN merchant</h3>
+                <p class="admin-hint">Credentials for <code>merchant.payhub.com.ng</code>.</p>
+                <?php foreach (['PAYHUB_NGN_PUBLIC_KEY' => 'Public key', 'PAYHUB_NGN_SECRET_KEY' => 'Secret key'] as $key => $label): ?>
+                    <label for="integration-<?= flowfi_h($key) ?>"><?= flowfi_h($label) ?></label>
+                    <input id="integration-<?= flowfi_h($key) ?>" name="config[<?= flowfi_h($key) ?>]" type="password" maxlength="2048" autocomplete="new-password" placeholder="<?= flowfi_config($key, '') !== '' ? 'Saved — enter a new value to replace it' : 'Enter ' . strtolower($label) ?>">
+                    <label class="admin-check"><input type="checkbox" name="clear[<?= flowfi_h($key) ?>]" value="1"> Remove saved <?= flowfi_h(strtolower($label)) ?></label>
+                <?php endforeach; ?>
+            </div>
+            <div class="integration-section">
+                <h3>Payhub cryptocurrency</h3>
+                <p class="admin-hint">Credentials for <code>blockpayne.payhub.com.ng</code>.</p>
+                <?php foreach (['BLOCKPAYNE_API_KEY' => 'API key', 'BLOCKPAYNE_WEBHOOK_SECRET' => 'Webhook signing secret'] as $key => $label): ?>
+                    <label for="integration-<?= flowfi_h($key) ?>"><?= flowfi_h($label) ?></label>
+                    <input id="integration-<?= flowfi_h($key) ?>" name="config[<?= flowfi_h($key) ?>]" type="password" maxlength="2048" autocomplete="new-password" placeholder="<?= flowfi_config($key, '') !== '' ? 'Saved — enter a new value to replace it' : 'Enter ' . strtolower($label) ?>">
+                    <label class="admin-check"><input type="checkbox" name="clear[<?= flowfi_h($key) ?>]" value="1"> Remove saved <?= flowfi_h(strtolower($label)) ?></label>
+                <?php endforeach; ?>
+            </div>
+            <button class="button button-dark" type="submit">Save server configuration</button>
+        </form>
+    </div>
+
+    <div class="admin-panel">
+        <div class="admin-panel-head"><h2>Webhook URLs</h2><span class="admin-panel-link">Copy into Payhub</span></div>
+        <p class="admin-hint">These URLs use the current site address automatically; no Base URL entry is needed.</p>
+        <?php if ($webhookBase === ''): ?>
+            <p class="admin-flash admin-flash-error" role="alert">Could not determine this site’s public address. Open settings using the public site hostname and HTTPS, then refresh.</p>
+        <?php else: ?>
+            <div class="webhook-url-row">
+                <div><strong>NGN merchant</strong><input id="payhub-webhook-url" type="text" readonly value="<?= flowfi_h($payhubWebhookUrl) ?>"></div>
+                <button class="button button-light webhook-copy" type="button" data-copy-target="payhub-webhook-url">Copy URL</button>
+            </div>
+            <div class="webhook-url-row">
+                <div><strong>Cryptocurrency</strong><input id="blockpayne-webhook-url" type="text" readonly value="<?= flowfi_h($blockpayneWebhookUrl) ?>"></div>
+                <button class="button button-light webhook-copy" type="button" data-copy-target="blockpayne-webhook-url">Copy URL</button>
+            </div>
+            <p class="copy-status admin-hint" aria-live="polite"></p>
+        <?php endif; ?>
+    </div>
+
+    <div class="admin-panel">
+        <div class="admin-panel-head"><h2>Configuration status</h2><span class="admin-panel-link">Server-side</span></div>
         <ul class="check-list">
             <?php foreach ($envChecks as $name => $present): ?>
                 <li><span class="badge <?= $present ? 'badge-success' : 'badge-warning' ?>"><?= $present ? 'Set' : 'Missing' ?></span> <code><?= flowfi_h($name) ?></code></li>
             <?php endforeach; ?>
         </ul>
-        <p class="admin-hint">Webhook URLs for the provider dashboards: <code><?= flowfi_h(rtrim((string)flowfi_env('APP_BASE_URL', ''), '/')) ?>/api/webhooks/payhub-ngn.php</code> and <code><?= flowfi_h(rtrim((string)flowfi_env('APP_BASE_URL', ''), '/')) ?>/api/webhooks/blockpayne.php</code>. Schema version: <?= flowfi_h((string)(flowfi_setting($db, 'schema_version') ?? '1')) ?>.</p>
+        <p class="admin-hint">Schema version: <?= flowfi_h((string)(flowfi_setting($db, 'schema_version') ?? '1')) ?>.</p>
     </div>
 </main>
+<script src="/assets/js/admin-settings.js" defer></script>
 </body>
 </html>

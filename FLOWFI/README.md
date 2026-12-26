@@ -28,8 +28,10 @@ accounting and access-policy API.
    outside `public/`; the installer stores database connection settings there.
 4. Verify the License Manager key for the domain, connect the database, create the
    first administrator, then sign in at `/admin/login.php`.
-5. Set `FLOWFI_HOTSPOT_NAME` in `.env` to the guest-facing venue name. Set provider
-   credentials there before enabling live checkout.
+5. Set `FLOWFI_HOTSPOT_NAME` in `.env` to the guest-facing venue name. Add SMTP and
+   Payhub merchant/cryptocurrency credentials under **Admin → Settings → Server
+   configuration** before enabling live payments. The same credentials can still be
+   provided through the private `.env` file.
 6. Preserve both the database and `.env` when updating application files. The LM
    license key is stored in the `app_settings` database table and is not requested
    again for an already-installed site.
@@ -40,9 +42,8 @@ accounting and access-policy API.
    php -S 127.0.0.1:8080 -t public
    ```
 
-8. Configure Payhub webhooks to:
-   - NGN: `https://your-domain.example/api/webhooks/payhub-ngn.php`
-   - Crypto: `https://your-domain.example/api/webhooks/blockpayne.php`
+8. Copy the generated merchant and crypto webhook URLs from **Admin → Settings** to
+   the corresponding Payhub dashboards; no Base URL form field is required.
 9. To enable connected-device reporting, set the three `FLOWFI_*` integration
    secrets in `.env`, configure a trusted router/RADIUS adapter to send signed
    accounting events, and have it poll and acknowledge router actions.
@@ -53,6 +54,12 @@ minutes, plus a wider per-IP limit). In production still apply generic rate limi
 the web server or reverse proxy. If TLS terminates at a trusted reverse proxy, set
 `FLOWFI_ADMIN_TRUSTED_HTTPS_PROXY=true` only when that proxy overwrites
 `X-Forwarded-Proto`/`X-Forwarded-Host` and direct app access is blocked.
+
+The admin settings page lets an administrator update SMTP delivery and the Payhub
+merchant (`merchant.payhub.com.ng`) and cryptocurrency (`blockpayne.payhub.com.ng`)
+credentials. Secret fields are write-only: blank preserves the saved value, and an
+explicit remove checkbox clears it. Webhook URLs are generated from the current site
+address and can be copied directly into each provider dashboard.
 
 The supplied plans are examples; review and edit them in `database/schema.sql` before
 launch. Never commit `.env` or use live payment keys during local testing.
