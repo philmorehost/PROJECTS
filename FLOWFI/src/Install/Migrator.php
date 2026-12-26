@@ -369,6 +369,16 @@ function flowfi_run_migrations(PDO $db): void
         return;
     }
     if ($version >= FLOWFI_SCHEMA_VERSION) {
+        // Auto-heal: ensure critical columns exist even on "up-to-date" databases.
+        // This fixes the "Unknown column 'is_super'" error for databases that drifted
+        // from the expected schema but have not been re-migrated.
+        try {
+            if (!flowfi_column_exists($db, 'admins', 'is_super')) {
+                flowfi_maybe_add_column($db, 'admins', 'is_super', 'TINYINT(1) NOT NULL DEFAULT 0');
+            }
+        } catch (Throwable $e) {
+            error_log('FlowFi auto-heal: ' . $e->getMessage());
+        }
         return;
     }
 
