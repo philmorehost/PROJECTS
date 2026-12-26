@@ -64,6 +64,55 @@ address and can be copied directly into each provider dashboard.
 The supplied plans are examples; review and edit them in `database/schema.sql` before
 launch. Never commit `.env` or use live payment keys during local testing.
 
+## Multi-tenant core
+
+FLOWFI v4 introduces multi-tenancy: each business can have its own branches, locations,
+gateways, plans, devices, vouchers, orders and staff. Key design decisions:
+
+- The default business slug `default` is **omitted from URLs** (`?b=` dropped for `default`),
+  so existing single-venue links (`/`, `/payment.php`, `/redeem.php`, etc.) keep working
+  unchanged.
+- Admin sessions carry an active `business_id` and role; the runtime business drives
+  branding via `flowfi_hotspot_name()`.
+- Public guest portals are accessed with `/?b=<slug>` (e.g. `/?b=cafe`).
+- All admin/API routes enforce authentication and authorization.
+- Tenant columns (`business_id`, `gateway_id`) have been added to `packages`, `payment_orders`,
+  `subscriptions`, `devices`, `voucher_batches`, `vouchers`, `admin_audit`, `router_events`,
+  `router_actions`, and `email_queue`.
+
+### Admin pages
+
+The following new admin pages are available after sign-in. The capability matrix
+(owner, manager, support) is defined in `src/Tenancy/Tenancy.php`:
+
+- `/admin/structure.php` — create/edit branches, locations, gateways (with router ID,
+  vendor, is-active toggle, FK-safe delete). Guarded by `manage_structure`.
+- `/admin/staff.php` — add staff by email + role (owner/manager/support), change role,
+  remove membership (guard: cannot remove the last owner). Guarded by `manage_staff`.
+- `/admin/businesses.php` — super-only (`if (!is_super) flowfi_admin_forbid`). Create new
+  businesses (name, optional slug), toggle active/suspended (cannot suspend the last active
+  business). Guarded by `manage_settings`.
+
+### New capabilities
+
+Owner = dashboard, view_orders, manage_orders, manage_plans, manage_vouchers, manage_devices,
+  view_audit, manage_settings, manage_structure, manage_staff
+Manager = dashboard, view_orders, manage_orders, manage_plans, manage_vouchers, manage_devices,
+  view_audit
+Support = dashboard, view_orders, manage_devices
+
+### Gateways and router IDs
+
+Gateways have a `router_id VARCHAR(64)` column. The router adapter's `router_id` value
+must match what the adapter sends in signed events. Gateways without a router ID can still
+be used (router_id NULL). Each gateway must have a unique router_id across the tenant.
+Check the admin sidebar Network guides after sign-in.
+
+### Tenant branding
+
+`flowfi_hotspot_name()` follows the active business. `business_settings.site_title` is per
+business. Guests see `/?b=<slug>` branded links; the default business stays at `/`.
+
 ## Operations
 
 ### Scheduled jobs (required)

@@ -6,18 +6,25 @@ require_once dirname(__DIR__, 2) . '/src/Install/Installer.php';
 require_once dirname(__DIR__, 2) . '/src/Admin/auth.php';
 
 $admin = flowfi_admin_require();
+flowfi_admin_guard($admin, 'manage_settings');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 header("Content-Security-Policy: default-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'");
 header('Referrer-Policy: no-referrer');
 
 $db = flowfi_db();
+$businessId = (int)$admin['business_id'];
+$businessSlug = (string)($admin['business']['slug'] ?? '');
+$businessName = flowfi_business_name($db, $businessId);
 $csrf = flowfi_admin_csrf_token();
 $errors = [];
 $flash = (string)($_SESSION['flowfi_admin_flash'] ?? '');
 unset($_SESSION['flowfi_admin_flash']);
 
-$siteTitle = flowfi_setting_or_default($db, 'site_title', flowfi_hotspot_name());
+$siteTitle = flowfi_business_setting($db, $businessId, 'site_title');
+if ($siteTitle === null || trim($siteTitle) === '') {
+    $siteTitle = $businessName !== '' ? $businessName : flowfi_hotspot_name();
+}
 $integrationSecrets = [
     'PAYHUB_NGN_PUBLIC_KEY' => 'Payhub merchant public key',
     'PAYHUB_NGN_SECRET_KEY' => 'Payhub merchant secret key',
@@ -135,8 +142,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if ($title === '' || flowfi_strlen($title) > 60) {
             $errors[] = 'Enter a venue name between 1 and 60 characters.';
         } else {
-            flowfi_save_settings($db, ['site_title' => $title]);
-            flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'settings_brand', 'Site title: ' . $title);
+            flowfi_business_save_settings($db, $businessId, ['site_title' => $title]);
+            flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'settings_brand', 'Site title: ' . $title, $businessId);
             $_SESSION['flowfi_admin_flash'] = 'Venue name saved.';
             header('Location: /admin/settings.php');
             exit;
@@ -216,7 +223,7 @@ $blockpayneWebhookUrl = $webhookBase !== '' ? $webhookBase . '/api/webhooks/bloc
                 <input type="hidden" name="action" value="save_brand">
                 <label for="s-title">Name shown to guests</label>
                 <input id="s-title" name="site_title" type="text" maxlength="60" required value="<?= flowfi_h($siteTitle) ?>">
-                <p class="admin-hint">Overrides the <code>FLOWFI_HOTSPOT_NAME</code> environment value and is used in emails.</p>
+                <p class="admin-hint">Shown to guests of <strong><?= flowfi_h($businessName) ?></strong><?= $businessSlug !== '' && $businessSlug !== 'default' ? ' (portal <code>/?b=' . flowfi_h($businessSlug) . '</code>)' : '' ?> and used in its emails.</p>
                 <button class="button button-dark" type="submit">Save name</button>
             </form>
         </div>
@@ -239,7 +246,7 @@ $blockpayneWebhookUrl = $webhookBase !== '' ? $webhookBase . '/api/webhooks/bloc
 
     <div class="admin-panel">
         <div class="admin-panel-head"><h2>Server configuration</h2><span class="admin-panel-link">SMTP &amp; payment gateways</span></div>
-        <p class="admin-hint">Add your credentials here; secrets are stored server-side and never shown again. Leave a secret blank to keep its current value. Check “Remove saved value” to clear it. Existing private <code>.env</code> values remain as fallbacks until you save or clear a value here.</p>
+        <p class="admin-hint">These credentials are shared by every business on this installation. Secrets are stored server-side and never shown again. Leave a secret blank to keep its current value. Check “Remove saved value” to clear it. Existing private <code>.env</code> values remain as fallbacks until you save or clear a value here.</p>
         <form method="post" action="/admin/settings.php" class="admin-form integration-form">
             <input type="hidden" name="csrf_token" value="<?= flowfi_h($csrf) ?>">
             <input type="hidden" name="action" value="save_integrations">

@@ -5,17 +5,18 @@ declare(strict_types=1);
  * Mail queue + delivery. Emails are stored in email_queue and flushed by
  * cron/mail.php (recommended) or opportunistically after a webhook/checkout.
  */
-function flowfi_mail_queue(PDO $db, string $type, string $recipient, string $subject, string $body): int
+function flowfi_mail_queue(PDO $db, string $type, string $recipient, string $subject, string $body, ?int $businessId = null): int
 {
     $recipient = trim($recipient);
     if ($recipient === '' || filter_var($recipient, FILTER_VALIDATE_EMAIL) === false) {
         return 0;
     }
     $subject = trim(preg_replace('/[\r\n]+/', ' ', $subject) ?? '');
+    $businessId ??= flowfi_runtime_business_id();
     $statement = $db->prepare(
-        'INSERT INTO email_queue (email_type, recipient, subject, body) VALUES (?, ?, ?, ?)'
+        'INSERT INTO email_queue (business_id, email_type, recipient, subject, body) VALUES (?, ?, ?, ?, ?)'
     );
-    $statement->execute([substr($type, 0, 32), $recipient, substr($subject, 0, 255), $body]);
+    $statement->execute([$businessId, substr($type, 0, 32), $recipient, substr($subject, 0, 255), $body]);
     return (int)$db->lastInsertId();
 }
 
@@ -191,11 +192,14 @@ function flowfi_mail_flush(PDO $db, int $limit = 25): array
     $sent = 0;
     $failed = 0;
     $rows = $db->query(
-        "SELECT id, recipient, subject, body FROM email_queue
+        "SELECT id, business_id, recipient, subject, body FROM email_queue
          WHERE status = 'pending' AND attempts < 5
          ORDER BY id ASC LIMIT " . (int)$limit
     )->fetchAll();
     foreach ($rows as $row) {
+        flowfi_set_runtime_business_id(
+            $row['business_id'] === null ? null : (int)$row['business_id']
+        );
         $effective = flowfi_mail_effective_recipient((string)$row['recipient']);
         if ($effective === null) {
             $db->prepare("UPDATE email_queue SET status = 'failed', last_error = 'recipient not in MAIL_ALLOWED_RECIPIENTS' WHERE id = ?")

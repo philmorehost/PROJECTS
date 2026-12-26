@@ -28,6 +28,9 @@ try {
     if (!$order) {
         flowfi_json(['error' => 'Payment order was not found.'], 404);
     }
+    if ((int)($order['business_id'] ?? 0) > 0) {
+        flowfi_set_runtime_business_id((int)$order['business_id']);
+    }
 
     $status = (string)$order['status'];
     if (in_array($status, ['pending', 'verification_required'], true)) {

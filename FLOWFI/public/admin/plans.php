@@ -12,6 +12,8 @@ header("Content-Security-Policy: default-src 'self'; style-src 'self'; script-sr
 header('Referrer-Policy: no-referrer');
 
 $hotspotName = flowfi_hotspot_name();
+flowfi_admin_guard($admin, 'manage_plans');
+$businessId = (int)$admin['business_id'];
 $db = flowfi_db();
 $csrf = flowfi_admin_csrf_token();
 $formErrors = [];
@@ -39,7 +41,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
     if ($action === 'toggle') {
         $planId = (int)($_POST['plan_id'] ?? 0);
-        $db->prepare('UPDATE packages SET is_active = 1 - is_active WHERE id = ?')->execute([$planId]);
+        $db->prepare('UPDATE packages SET is_active = 1 - is_active WHERE id = ? AND business_id = ?')->execute([$planId, $businessId]);
         flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'plan_toggle', 'Plan #' . $planId);
         $_SESSION['flowfi_admin_flash'] = 'Plan availability updated.';
         header('Location: /admin/plans.php');
@@ -89,18 +91,25 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         if (!$formErrors) {
             if ($form['id'] > 0) {
+                $exists = $db->prepare('SELECT id FROM packages WHERE id = ? AND business_id = ? LIMIT 1');
+                $exists->execute([$form['id'], $businessId]);
+                if ($exists->fetchColumn() === false) {
+                    $_SESSION['flowfi_admin_flash'] = 'Plan #' . $form['id'] . ' was not found.';
+                    header('Location: /admin/plans.php');
+                    exit;
+                }
                 $db->prepare(
-                    'UPDATE packages SET name = ?, description = ?, price_kobo = ?, duration_minutes = ?, data_limit_mb = ?, speed_down_kbps = ?, speed_up_kbps = ?, sort_order = ?, is_active = ? WHERE id = ?'
+                    'UPDATE packages SET name = ?, description = ?, price_kobo = ?, duration_minutes = ?, data_limit_mb = ?, speed_down_kbps = ?, speed_up_kbps = ?, sort_order = ?, is_active = ? WHERE id = ? AND business_id = ?'
                 )->execute([
-                    $form['name'], $form['description'], $priceKobo, $duration, $dataLimit, $speedDown, $speedUp, $sortOrder, (int)$form['is_active'], $form['id'],
+                    $form['name'], $form['description'], $priceKobo, $duration, $dataLimit, $speedDown, $speedUp, $sortOrder, (int)$form['is_active'], $form['id'], $businessId,
                 ]);
                 flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'plan_update', 'Plan #' . $form['id'] . ' ' . $form['name']);
                 $_SESSION['flowfi_admin_flash'] = 'Plan "' . $form['name'] . '" updated.';
             } else {
                 $db->prepare(
-                    'INSERT INTO packages (name, description, price_kobo, duration_minutes, data_limit_mb, speed_down_kbps, speed_up_kbps, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    'INSERT INTO packages (business_id, name, description, price_kobo, duration_minutes, data_limit_mb, speed_down_kbps, speed_up_kbps, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
                 )->execute([
-                    $form['name'], $form['description'], $priceKobo, $duration, $dataLimit, $speedDown, $speedUp, $sortOrder, (int)$form['is_active'],
+                    $businessId, $form['name'], $form['description'], $priceKobo, $duration, $dataLimit, $speedDown, $speedUp, $sortOrder, (int)$form['is_active'],
                 ]);
                 flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'plan_create', $form['name']);
                 $_SESSION['flowfi_admin_flash'] = 'Plan "' . $form['name'] . '" created.';
@@ -115,8 +124,8 @@ $flash = (string)($_SESSION['flowfi_admin_flash'] ?? '');
 unset($_SESSION['flowfi_admin_flash']);
 
 if (isset($_GET['edit']) && !$formErrors) {
-    $statement = $db->prepare('SELECT * FROM packages WHERE id = ? LIMIT 1');
-    $statement->execute([(int)$_GET['edit']]);
+    $statement = $db->prepare('SELECT * FROM packages WHERE id = ? AND business_id = ? LIMIT 1');
+    $statement->execute([(int)$_GET['edit'], $businessId]);
     $row = $statement->fetch();
     if ($row) {
         $editing = $row;
@@ -135,12 +144,14 @@ if (isset($_GET['edit']) && !$formErrors) {
     }
 }
 
-$packages = $db->query(
+$packagesStatement = $db->prepare(
     "SELECT p.*,
-            (SELECT COUNT(*) FROM payment_orders o WHERE o.package_id = p.id AND o.status = 'paid') AS paid_orders,
-            (SELECT COUNT(*) FROM subscriptions s WHERE s.package_id = p.id) AS subscriptions
-     FROM packages p ORDER BY p.sort_order, p.id"
-)->fetchAll();
+            (SELECT COUNT(*) FROM payment_orders o WHERE o.package_id = p.id AND o.business_id = p.business_id AND o.status = 'paid') AS paid_orders,
+            (SELECT COUNT(*) FROM subscriptions s WHERE s.package_id = p.id AND s.business_id = p.business_id) AS subscriptions
+     FROM packages p WHERE p.business_id = ? ORDER BY p.sort_order, p.id"
+);
+$packagesStatement->execute([$businessId]);
+$packages = $packagesStatement->fetchAll();
 ?>
 <!doctype html>
 <html lang="en">

@@ -32,10 +32,7 @@ $csrfToken = flowfi_admin_csrf_token();
 $email = '';
 $error = $pageError;
 $expired = ($_GET['expired'] ?? '') === '1';
-$hotspotName = trim((string)flowfi_env('FLOWFI_HOTSPOT_NAME', 'FlowFi'));
-if ($hotspotName === '') {
-    $hotspotName = 'FlowFi';
-}
+$hotspotName = flowfi_hotspot_name();
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && $pageError === null) {
     $providedToken = is_string($_POST['csrf_token'] ?? null) ? (string)$_POST['csrf_token'] : '';
@@ -58,7 +55,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && $pageError === null) {
                 $waitMinutes = (int)ceil($lockedSeconds / 60);
                 $error = 'Too many failed sign-in attempts. Try again in ' . $waitMinutes . ' minute' . ($waitMinutes === 1 ? '' : 's') . '.';
             } else {
-            $statement = $db->prepare('SELECT id, email, password_hash FROM admins WHERE email = ? LIMIT 1');
+            $statement = $db->prepare('SELECT id, email, password_hash, is_super FROM admins WHERE email = ? LIMIT 1');
             $statement->execute([$emailInput]);
             $admin = $statement->fetch();
             if (!$admin || !password_verify($password, (string)$admin['password_hash'])) {
@@ -78,6 +75,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && $pageError === null) {
                 $_SESSION['flowfi_admin_email'] = (string)$admin['email'];
                 $_SESSION['flowfi_admin_last_activity'] = time();
                 $_SESSION['flowfi_csrf'] = bin2hex(random_bytes(32));
+                $context = flowfi_admin_context($db, ['id' => (int)$admin['id'], 'is_super' => (int)$admin['is_super']], false);
+                if ($context['business_id'] > 0) {
+                    $_SESSION['flowfi_business_id'] = $context['business_id'];
+                }
                 header('Location: /admin/');
                 exit;
             }

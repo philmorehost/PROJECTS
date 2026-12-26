@@ -58,19 +58,30 @@ if (
     flowfi_json(['error' => 'The router event has invalid identity, address, sequence, or counters.'], 422);
 }
 
+$businessId = 0;
 try {
     $db = flowfi_db();
+    $gateway = flowfi_resolve_gateway($db, $routerId);
+    if ($gateway === null) {
+        $gateway = flowfi_register_gateway_for_router($db, $routerId);
+    }
+    if ($gateway === null) {
+        flowfi_json(['error' => 'Unknown router_id. Register this gateway in the admin area first.'], 403);
+    }
+    $businessId = (int)$gateway['business_id'];
+    $gatewayId = (int)$gateway['id'];
+    flowfi_set_runtime_business_id($businessId);
     $db->beginTransaction();
 
-    $receipt = $db->prepare('INSERT IGNORE INTO router_events (router_id, event_id) VALUES (?, ?)');
-    $receipt->execute([$routerId, $eventId]);
+    $receipt = $db->prepare('INSERT IGNORE INTO router_events (business_id, gateway_id, router_id, event_id) VALUES (?, ?, ?, ?)');
+    $receipt->execute([$businessId, $gatewayId, $routerId, $eventId]);
     $deviceKey = 'mac:' . $mac;
 
     if ($receipt->rowCount() === 0) {
         $existing = $db->prepare(
-            'SELECT * FROM devices WHERE router_id = ? AND identity_key = ? LIMIT 1'
+            'SELECT * FROM devices WHERE router_id = ? AND identity_key = ? AND business_id = ? LIMIT 1'
         );
-        $existing->execute([$routerId, $deviceKey]);
+        $existing->execute([$routerId, $deviceKey, $businessId]);
         $device = $existing->fetch();
         $db->commit();
         if (!$device) {
@@ -129,9 +140,9 @@ try {
     } else {
         $upsert = $db->prepare(
             "INSERT INTO devices
-               (router_id, identity_key, mac_address, subscriber_email, current_ip,
+               (business_id, gateway_id, router_id, identity_key, mac_address, subscriber_email, current_ip,
                 connection_status, last_seen_at)
-             VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
              ON DUPLICATE KEY UPDATE
                mac_address = VALUES(mac_address),
                subscriber_email = VALUES(subscriber_email),
@@ -140,6 +151,8 @@ try {
                last_seen_at = UTC_TIMESTAMP()"
         );
         $upsert->execute([
+            $businessId,
+            $gatewayId,
             $routerId,
             $deviceKey,
             $mac,
@@ -148,9 +161,9 @@ try {
             $connectionStatus,
         ]);
         $deviceQuery = $db->prepare(
-            'SELECT * FROM devices WHERE router_id = ? AND identity_key = ? FOR UPDATE'
+            'SELECT * FROM devices WHERE router_id = ? AND identity_key = ? AND business_id = ? FOR UPDATE'
         );
-        $deviceQuery->execute([$routerId, $deviceKey]);
+        $deviceQuery->execute([$routerId, $deviceKey, $businessId]);
         $device = $deviceQuery->fetch();
         if (!$device) {
             throw new RuntimeException('The device record could not be loaded.');
@@ -218,7 +231,7 @@ try {
         $totalUpdate->execute([$deltaBytes, (int)$device['id']]);
     }
 
-    $subscription = flowfi_active_subscription($db, $device['subscriber_email'] ?? null);
+    $subscription = flowfi_active_subscription($db, $device['subscriber_email'] ?? null, $businessId);
     $accessState = (string)$device['access_state'];
     $blockReason = $device['block_reason'];
 
@@ -238,7 +251,7 @@ try {
              WHERE id = ? AND status = 'active'"
         )->execute([(int)$subscription['id']]);
         $quotaExhausted = true;
-        $subscription = flowfi_active_subscription($db, $device['subscriber_email'] ?? null);
+        $subscription = flowfi_active_subscription($db, $device['subscriber_email'] ?? null, $businessId);
     }
 
     $windowQuery = $db->prepare(
@@ -289,7 +302,7 @@ try {
     $db->commit();
 
     $snapshot = flowfi_device_policy_snapshot($db, $device);
-    $portalUrl = rtrim((string)flowfi_env('APP_BASE_URL', ''), '/') . '/?mac=' . rawurlencode($mac) . '#plans';
+    $portalUrl = flowfi_portal_url($mac, (string)($gateway['business_slug'] ?? '')) . '#plans';
     flowfi_json([
         'received' => true,
         'device_id' => (int)$device['id'],

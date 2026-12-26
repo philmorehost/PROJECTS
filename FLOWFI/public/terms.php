@@ -7,6 +7,7 @@ flowfi_require_installed();
 flowfi_public_headers();
 require_once __DIR__ . '/_public.php';
 
+flowfi_public_business();
 $hotspotName = flowfi_hotspot_name();
 flowfi_public_page_start('Terms of Service', 'Terms of Service for ' . $hotspotName . ' guest WiFi.');
 ?>

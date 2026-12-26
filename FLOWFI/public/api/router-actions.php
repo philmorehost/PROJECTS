@@ -17,6 +17,11 @@ if ($method === 'GET') {
 
     try {
         $db = flowfi_db();
+        $gateway = flowfi_resolve_gateway($db, $routerId);
+        if ($gateway === null) {
+            flowfi_json(['actions' => []]);
+        }
+        $businessSlug = (string)($gateway['business_slug'] ?? '');
         $statement = $db->prepare(
             "SELECT a.id AS action_id, a.action, a.payload, a.created_at, d.id AS device_id,
                     d.mac_address, d.current_ip, d.block_reason, d.access_state
@@ -35,7 +40,7 @@ if ($method === 'GET') {
             }
             $action['payload'] = $decoded;
             $action['portal_url'] = $action['action'] === 'block'
-                ? rtrim((string)flowfi_env('APP_BASE_URL', ''), '/') . '/?mac=' . rawurlencode((string)$action['mac_address']) . '#plans'
+                ? flowfi_portal_url((string)$action['mac_address'], $businessSlug) . '#plans'
                 : null;
         }
         unset($action);

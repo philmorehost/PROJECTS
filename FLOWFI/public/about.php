@@ -7,6 +7,7 @@ flowfi_require_installed();
 flowfi_public_headers();
 require_once __DIR__ . '/_public.php';
 
+flowfi_public_business();
 $hotspotName = flowfi_hotspot_name();
 $contactEmail = trim((string)flowfi_env('FLOWFI_CONTACT_EMAIL', ''));
 $contactPhone = trim((string)flowfi_env('FLOWFI_CONTACT_PHONE', ''));

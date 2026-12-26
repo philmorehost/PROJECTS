@@ -37,19 +37,19 @@ try {
     if ($subscriptionFilter === 'active') {
         $where[] = "EXISTS (
             SELECT 1 FROM subscriptions sx
-            WHERE sx.customer_email = d.subscriber_email AND sx.status = 'active'
+            WHERE sx.customer_email = d.subscriber_email AND sx.business_id = d.business_id AND sx.status = 'active'
               AND sx.starts_at <= UTC_TIMESTAMP() AND sx.ends_at > UTC_TIMESTAMP()
         )";
     } elseif ($subscriptionFilter === 'none') {
         $where[] = "NOT EXISTS (
             SELECT 1 FROM subscriptions sx
-            WHERE sx.customer_email = d.subscriber_email AND sx.status = 'active'
+            WHERE sx.customer_email = d.subscriber_email AND sx.business_id = d.business_id AND sx.status = 'active'
               AND sx.starts_at <= UTC_TIMESTAMP() AND sx.ends_at > UTC_TIMESTAMP()
         )";
     }
 
     $sql = "
-        SELECT d.id, d.router_id, d.mac_address, d.subscriber_email, d.current_ip,
+        SELECT d.id, d.router_id, d.business_id, d.mac_address, d.subscriber_email, d.current_ip,
                d.connection_status, d.access_state, d.block_reason, d.total_bytes,
                d.last_seen_at,
                s.id AS subscription_id, p.name AS plan_name,
@@ -58,7 +58,7 @@ try {
         FROM devices d
         LEFT JOIN subscriptions s ON s.id = (
             SELECT sx.id FROM subscriptions sx
-            WHERE sx.customer_email = d.subscriber_email AND sx.status = 'active'
+            WHERE sx.customer_email = d.subscriber_email AND sx.business_id = d.business_id AND sx.status = 'active'
               AND sx.starts_at <= UTC_TIMESTAMP() AND sx.ends_at > UTC_TIMESTAMP()
             ORDER BY sx.ends_at DESC LIMIT 1
         )
@@ -87,7 +87,7 @@ try {
                 COALESCE(SUM(
                     NOT EXISTS (
                         SELECT 1 FROM subscriptions sx
-                        WHERE sx.customer_email = d.subscriber_email AND sx.status = 'active'
+                        WHERE sx.customer_email = d.subscriber_email AND sx.business_id = d.business_id AND sx.status = 'active'
                           AND sx.starts_at <= UTC_TIMESTAMP() AND sx.ends_at > UTC_TIMESTAMP()
                     )
                 ), 0) AS without_subscription

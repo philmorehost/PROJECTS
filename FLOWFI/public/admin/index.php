@@ -13,9 +13,11 @@ header("Content-Security-Policy: default-src 'self'; style-src 'self'; script-sr
 header('Referrer-Policy: no-referrer');
 
 $hotspotName = flowfi_hotspot_name();
+flowfi_admin_guard($admin, 'dashboard');
+$businessId = (int)$admin['business_id'];
 $db = flowfi_db();
 
-$kpi = $db->query(
+$kpiStatement = $db->prepare(
     "SELECT
         COALESCE(SUM(paid_at >= UTC_DATE()), 0) AS paid_today,
         COALESCE(SUM(paid_at >= (UTC_TIMESTAMP() - INTERVAL 30 DAY)), 0) AS paid_30d,
@@ -23,41 +25,59 @@ $kpi = $db->query(
         COALESCE(SUM(status = 'pending'), 0) AS pending,
         COALESCE(SUM(status = 'verification_required'), 0) AS verification_required,
         COALESCE(SUM(status = 'failed'), 0) AS failed
-     FROM payment_orders"
-)->fetch();
+     FROM payment_orders
+     WHERE business_id = ?"
+);
+$kpiStatement->execute([$businessId]);
+$kpi = $kpiStatement->fetch();
 
-$byGateway = $db->query(
+$gatewayStatement = $db->prepare(
     "SELECT gateway, COUNT(*) AS orders, COALESCE(SUM(amount_kobo), 0) AS gross_kobo
      FROM payment_orders
-     WHERE status = 'paid' AND paid_at >= (UTC_TIMESTAMP() - INTERVAL 30 DAY)
+     WHERE business_id = ? AND status = 'paid' AND paid_at >= (UTC_TIMESTAMP() - INTERVAL 30 DAY)
      GROUP BY gateway"
-)->fetchAll();
+);
+$gatewayStatement->execute([$businessId]);
+$byGateway = $gatewayStatement->fetchAll();
 $gatewayTotals = ['payhub_ngn' => ['orders' => 0, 'gross_kobo' => 0], 'blockpayne_crypto' => ['orders' => 0, 'gross_kobo' => 0]];
 foreach ($byGateway as $row) {
     $gatewayTotals[(string)$row['gateway']] = ['orders' => (int)$row['orders'], 'gross_kobo' => (int)$row['gross_kobo']];
 }
 
-$devices = $db->query(
+$deviceStatement = $db->prepare(
     "SELECT COUNT(*) AS total,
             COALESCE(SUM(connection_status = 'connected'), 0) AS connected,
             COALESCE(SUM(access_state IN ('blocked', 'block_pending')), 0) AS blocked
-     FROM devices"
-)->fetch();
+     FROM devices
+     WHERE business_id = ?"
+);
+$deviceStatement->execute([$businessId]);
+$devices = $deviceStatement->fetch();
 
-$activeSubs = (int)$db->query(
-    "SELECT COUNT(*) FROM subscriptions WHERE status = 'active' AND starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()"
-)->fetchColumn();
+$activeSubsStatement = $db->prepare(
+    "SELECT COUNT(*) FROM subscriptions
+     WHERE business_id = ? AND status = 'active' AND starts_at <= UTC_TIMESTAMP() AND ends_at > UTC_TIMESTAMP()"
+);
+$activeSubsStatement->execute([$businessId]);
+$activeSubs = (int)$activeSubsStatement->fetchColumn();
 
-$recentOrders = $db->query(
+$recentOrdersStatement = $db->prepare(
     "SELECT o.reference, o.buyer_email, o.amount_kobo, o.gateway, o.status, o.created_at, p.name AS package_name
      FROM payment_orders o
      JOIN packages p ON p.id = o.package_id
+     WHERE o.business_id = ?
      ORDER BY o.id DESC LIMIT 8"
-)->fetchAll();
+);
+$recentOrdersStatement->execute([$businessId]);
+$recentOrders = $recentOrdersStatement->fetchAll();
 
-$recentAudit = $db->query(
-    "SELECT admin_email, action, details, created_at FROM admin_audit ORDER BY id DESC LIMIT 6"
-)->fetchAll();
+$recentAuditStatement = $db->prepare(
+    "SELECT admin_email, action, details, created_at FROM admin_audit
+     WHERE business_id = ?
+     ORDER BY id DESC LIMIT 6"
+);
+$recentAuditStatement->execute([$businessId]);
+$recentAudit = $recentAuditStatement->fetchAll();
 
 function flowfi_admin_status_class(string $status): string
 {
@@ -88,6 +108,7 @@ function flowfi_admin_status_class(string $status): string
         <div>
             <span class="section-kicker">ADMIN DASHBOARD</span>
             <h1>Welcome back, <?= flowfi_h((string)$admin['email']) ?>.</h1>
+            <p class="admin-sub"><?= flowfi_h((string)$admin['business']['name']) ?> · <?= flowfi_h(ucfirst((string)$admin['business_role'])) ?><?= (string)$admin['business']['slug'] !== 'default' ? ' · Guest portal: /?b=' . flowfi_h((string)$admin['business']['slug']) : '' ?></p>
         </div>
         <a class="button button-dark" href="/admin/orders.php">View orders <span aria-hidden="true">→</span></a>
     </section>
@@ -156,7 +177,9 @@ function flowfi_admin_status_class(string $status): string
     <section class="admin-panel">
         <div class="admin-panel-head">
             <h2>Recent admin activity</h2>
-            <a class="admin-panel-link" href="/admin/audit.php">Audit log <span aria-hidden="true">→</span></a>
+            <?php if (flowfi_admin_can($admin, 'view_audit')): ?>
+                <a class="admin-panel-link" href="/admin/audit.php">Audit log <span aria-hidden="true">→</span></a>
+            <?php endif; ?>
         </div>
         <?php if (!$recentAudit): ?>
             <p class="admin-empty">No admin activity recorded yet.</p>

@@ -44,7 +44,7 @@ function flowfi_admin_require(): array
 
     try {
         $db = flowfi_db();
-        $statement = $db->prepare('SELECT id, email FROM admins WHERE id = ? LIMIT 1');
+        $statement = $db->prepare('SELECT id, email, is_super FROM admins WHERE id = ? LIMIT 1');
         $statement->execute([$adminId]);
         $admin = $statement->fetch();
     } catch (FlowFiLicenseException $exception) {
@@ -67,6 +67,14 @@ function flowfi_admin_require(): array
     if (empty($_SESSION['flowfi_csrf'])) {
         $_SESSION['flowfi_csrf'] = bin2hex(random_bytes(32));
     }
+
+    $context = flowfi_admin_context($db, $admin);
+    $admin['is_super'] = flowfi_admin_is_super($admin) ? 1 : 0;
+    $admin['business_id'] = $context['business_id'];
+    $admin['business_role'] = $context['role'];
+    $admin['business'] = $context['business'];
+    $admin['businesses'] = $context['businesses'];
+    flowfi_set_runtime_business_id($context['business_id'] > 0 ? $context['business_id'] : null);
 
     return $admin;
 }

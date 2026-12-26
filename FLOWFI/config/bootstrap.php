@@ -41,6 +41,7 @@ function flowfi_load_environment(): void
 flowfi_load_environment();
 require_once dirname(__DIR__) . '/src/License/LicenseManagerClient.php';
 require_once dirname(__DIR__) . '/src/Install/Migrator.php';
+require_once dirname(__DIR__) . '/src/Tenancy/Tenancy.php';
 require_once dirname(__DIR__) . '/src/Mail/Mailer.php';
 require_once dirname(__DIR__) . '/src/Vouchers/Vouchers.php';
 
@@ -345,17 +346,28 @@ function flowfi_rate_limit(string $key, int $max, int $windowSeconds): bool
     }
 }
 
-function flowfi_hotspot_name(): string
+function flowfi_hotspot_name(?int $businessId = null): string
 {
-    static $resolved = null;
-    if ($resolved !== null) {
-        return $resolved;
+    $businessId ??= flowfi_runtime_business_id();
+    static $cache = [];
+    $key = $businessId === null ? 'default' : 'b:' . $businessId;
+    if (array_key_exists($key, $cache)) {
+        return $cache[$key];
     }
     $name = '';
-    try {
-        $name = trim((string)(flowfi_setting(flowfi_db(), 'site_title') ?? ''));
-    } catch (Throwable) {
-        $name = '';
+    if ($businessId !== null) {
+        try {
+            $name = flowfi_business_name(flowfi_db(), $businessId);
+        } catch (Throwable) {
+            $name = '';
+        }
+    }
+    if ($name === '') {
+        try {
+            $name = trim((string)(flowfi_setting(flowfi_db(), 'site_title') ?? ''));
+        } catch (Throwable) {
+            $name = '';
+        }
     }
     if ($name === '') {
         $name = trim((string)flowfi_env('FLOWFI_HOTSPOT_NAME', 'FlowFi'));
@@ -363,7 +375,7 @@ function flowfi_hotspot_name(): string
     if ($name === '') {
         $name = 'FlowFi';
     }
-    return $resolved = $name;
+    return $cache[$key] = $name;
 }
 
 function flowfi_setting_or_default(PDO $db, string $key, string $default): string
@@ -376,14 +388,24 @@ function flowfi_setting_or_default(PDO $db, string $key, string $default): strin
     return $value === null || $value === '' ? $default : $value;
 }
 
-function flowfi_admin_audit(PDO $db, ?int $adminId, string $adminEmail, string $action, string $details = ''): void
+function flowfi_admin_audit(PDO $db, ?int $adminId, string $adminEmail, string $action, string $details = '', ?int $businessId = null): void
 {
     try {
+        if ($businessId === null) {
+            $businessId = flowfi_runtime_business_id();
+        }
+        if ($businessId === null && $adminId !== null) {
+            $lookup = $db->prepare('SELECT business_id FROM admin_businesses WHERE admin_id = ? ORDER BY business_id LIMIT 1');
+            $lookup->execute([$adminId]);
+            $membership = $lookup->fetchColumn();
+            $businessId = $membership === false ? null : (int)$membership;
+        }
         $statement = $db->prepare(
-            'INSERT INTO admin_audit (admin_id, admin_email, action, details, ip_address)
-             VALUES (?, ?, ?, ?, ?)'
+            'INSERT INTO admin_audit (business_id, admin_id, admin_email, action, details, ip_address)
+             VALUES (?, ?, ?, ?, ?, ?)'
         );
         $statement->execute([
+            $businessId,
             $adminId,
             substr($adminEmail, 0, 254),
             substr($action, 0, 64),

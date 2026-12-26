@@ -13,6 +13,7 @@ if ($installation['state'] !== 'installed') {
 flowfi_start_session();
 
 $hotspotName = flowfi_hotspot_name();
+$businessSlug = 'default';
 
 $csrfToken = (string)($_SESSION['flowfi_csrf'] ?? '');
 if ($csrfToken === '') {
@@ -24,10 +25,16 @@ $packages = [];
 $databaseReady = true;
 $licenseError = null;
 try {
-    $packages = flowfi_db()->query(
+    $portalDb = flowfi_db();
+    $business = flowfi_portal_business_or_404($portalDb);
+    $businessSlug = (string)$business['slug'];
+    $hotspotName = flowfi_hotspot_name((int)$business['id']);
+    $packageStatement = $portalDb->prepare(
         'SELECT id, name, description, price_kobo, duration_minutes, data_limit_mb, speed_down_kbps, speed_up_kbps
-         FROM packages WHERE is_active = 1 ORDER BY sort_order, id'
-    )->fetchAll();
+         FROM packages WHERE is_active = 1 AND business_id = ? ORDER BY sort_order, id'
+    );
+    $packageStatement->execute([(int)$business['id']]);
+    $packages = $packageStatement->fetchAll();
 } catch (FlowFiLicenseException $exception) {
     error_log('FlowFi license check failed: ' . $exception->getMessage());
     $databaseReady = false;
@@ -44,7 +51,7 @@ if ($canonicalBase === '') {
     $canonicalBase = flowfi_request_is_https() ? 'https' : 'http';
     $canonicalBase .= '://' . (string)($_SERVER['HTTP_HOST'] ?? 'localhost');
 }
-$canonicalUrl = $canonicalBase . '/';
+$canonicalUrl = flowfi_portal_path($canonicalBase . '/', [], $businessSlug);
 $description = $hotspotName . ' guest WiFi — pick a plan, pay securely in Naira or crypto, and get online.';
 
 $offerList = [];
@@ -106,7 +113,7 @@ $structuredJson = json_encode($structuredData, JSON_UNESCAPED_SLASHES | JSON_UNE
 <body>
     <header class="site-header">
         <nav class="nav-shell" aria-label="Main navigation">
-            <a class="brand" href="/" aria-label="<?= flowfi_h($hotspotName) ?> home">
+            <a class="brand" href="<?= flowfi_h($portalHome) ?>" aria-label="<?= flowfi_h($hotspotName) ?> home">
                 <img src="/assets/images/flowfi-mark.svg" width="38" height="38" alt="">
                 <span class="brand-name"><?= flowfi_h($hotspotName) ?></span>
             </a>
@@ -229,7 +236,13 @@ $structuredJson = json_encode($structuredData, JSON_UNESCAPED_SLASHES | JSON_UNE
                 <?php endif; ?>
                 <?php
                 $portalMac = is_string($_GET['mac'] ?? null) ? strtoupper(str_replace('-', ':', trim((string)$_GET['mac']))) : '';
-                $redeemHref = '/redeem.php' . (preg_match('/^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/', $portalMac) ? '?mac=' . rawurlencode($portalMac) : '');
+                $redeemParams = preg_match('/^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/', $portalMac) ? ['mac' => $portalMac] : [];
+                $redeemHref = flowfi_portal_path('/redeem.php', $redeemParams, $businessSlug);
+                $portalHome = flowfi_portal_path('/', [], $businessSlug);
+                $aboutHref = flowfi_portal_path('/about.php', [], $businessSlug);
+                $termsHref = flowfi_portal_path('/terms.php', [], $businessSlug);
+                $privacyHref = flowfi_portal_path('/privacy.php', [], $businessSlug);
+                $contactHref = flowfi_portal_path('/contact.php', [], $businessSlug);
                 ?>
                 <p class="payment-note"><span class="lock-icon" aria-hidden="true">▣</span> Secure payments powered by Payhub. NGN and cryptocurrency options available. Have a voucher? <a class="text-link" href="<?= flowfi_h($redeemHref) ?>">Redeem it here <span aria-hidden="true">→</span></a></p>
             </div>
@@ -258,13 +271,13 @@ $structuredJson = json_encode($structuredData, JSON_UNESCAPED_SLASHES | JSON_UNE
 
     <footer class="site-footer">
         <div class="page-shell footer-inner">
-            <a class="brand footer-brand" href="/" aria-label="<?= flowfi_h($hotspotName) ?> home"><img src="/assets/images/flowfi-mark.svg" width="34" height="34" alt=""><span class="brand-name"><?= flowfi_h($hotspotName) ?></span></a>
+            <a class="brand footer-brand" href="<?= flowfi_h($portalHome) ?>" aria-label="<?= flowfi_h($hotspotName) ?> home"><img src="/assets/images/flowfi-mark.svg" width="34" height="34" alt=""><span class="brand-name"><?= flowfi_h($hotspotName) ?></span></a>
             <p>A better connection, wherever you're staying.</p>
             <nav class="footer-links" aria-label="Legal and information">
-                <a href="/about.php">About</a>
-                <a href="/terms.php">Terms</a>
-                <a href="/privacy.php">Privacy</a>
-                <a href="/contact.php">Contact</a>
+                <a href="<?= flowfi_h($aboutHref) ?>">About</a>
+                <a href="<?= flowfi_h($termsHref) ?>">Terms</a>
+                <a href="<?= flowfi_h($privacyHref) ?>">Privacy</a>
+                <a href="<?= flowfi_h($contactHref) ?>">Contact</a>
             </nav>
             <span>© <?= date('Y') ?> <?= flowfi_h($hotspotName) ?></span>
         </div>
@@ -291,7 +304,10 @@ $structuredJson = json_encode($structuredData, JSON_UNESCAPED_SLASHES | JSON_UNE
     </dialog>
 
     <script nonce="<?= flowfi_h($nonce) ?>">
-        window.FLOWFI = { csrfToken: <?= json_encode($csrfToken, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?> };
+        window.FLOWFI = {
+            csrfToken: <?= json_encode($csrfToken, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+            businessSlug: <?= json_encode($businessSlug === 'default' ? '' : $businessSlug, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
+        };
     </script>
     <script src="/assets/js/main.js" defer></script>
 </body>

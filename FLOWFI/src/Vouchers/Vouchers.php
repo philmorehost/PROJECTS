@@ -43,17 +43,24 @@ function flowfi_voucher_create_batch(
     string $name,
     string $note,
     int $adminId,
-    string $adminEmail
+    string $adminEmail,
+    int $businessId = 0
 ): array {
     if ($quantity < 1 || $quantity > 1000) {
         throw new InvalidArgumentException('Quantity must be between 1 and 1000.');
     }
-    $package = $db->prepare('SELECT id, name FROM packages WHERE id = ? LIMIT 1');
-    $package->execute([$packageId]);
+    if ($businessId > 0) {
+        $package = $db->prepare('SELECT id, name, business_id FROM packages WHERE id = ? AND business_id = ? LIMIT 1');
+        $package->execute([$packageId, $businessId]);
+    } else {
+        $package = $db->prepare('SELECT id, name, business_id FROM packages WHERE id = ? LIMIT 1');
+        $package->execute([$packageId]);
+    }
     $packageRow = $package->fetch();
     if (!$packageRow) {
         throw new InvalidArgumentException('Choose an existing plan for the voucher batch.');
     }
+    $businessId = $businessId > 0 ? $businessId : (int)($packageRow['business_id'] ?? 0);
     if ($expiresAt !== null) {
         $timestamp = strtotime($expiresAt . ' UTC');
         if ($timestamp === false || $timestamp < time()) {
@@ -65,10 +72,11 @@ function flowfi_voucher_create_batch(
     $db->beginTransaction();
     try {
         $insertBatch = $db->prepare(
-            'INSERT INTO voucher_batches (package_id, name, quantity, note, expires_at, created_by, created_by_email)
-             VALUES (?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO voucher_batches (business_id, package_id, name, quantity, note, expires_at, created_by, created_by_email)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $insertBatch->execute([
+            $businessId > 0 ? $businessId : null,
             $packageId,
             substr(trim($name) !== '' ? trim($name) : 'Voucher batch', 0, 100),
             $quantity,
@@ -79,7 +87,9 @@ function flowfi_voucher_create_batch(
         ]);
         $batchId = (int)$db->lastInsertId();
 
-        $insert = $db->prepare('INSERT INTO vouchers (batch_id, package_id, code, expires_at) VALUES (?, ?, ?, ?)');
+        $insert = $db->prepare(
+            'INSERT INTO vouchers (business_id, batch_id, package_id, code, expires_at) VALUES (?, ?, ?, ?, ?)'
+        );
         $created = 0;
         $attempts = 0;
         $maxAttempts = $quantity * 5;
@@ -87,7 +97,7 @@ function flowfi_voucher_create_batch(
             $attempts++;
             $code = flowfi_voucher_generate_code();
             try {
-                $insert->execute([$batchId, $packageId, $code, $expiresAt]);
+                $insert->execute([$businessId > 0 ? $businessId : null, $batchId, $packageId, $code, $expiresAt]);
                 $created++;
             } catch (PDOException $exception) {
                 // unique collision on code: retry; anything else is a real error
@@ -109,17 +119,29 @@ function flowfi_voucher_create_batch(
     }
 }
 
-function flowfi_voucher_revoke(PDO $db, int $voucherId): bool
+function flowfi_voucher_revoke(PDO $db, int $voucherId, ?int $businessId = null): bool
 {
-    $statement = $db->prepare("UPDATE vouchers SET status = 'revoked' WHERE id = ? AND status = 'unused'");
-    $statement->execute([$voucherId]);
+    $sql = "UPDATE vouchers SET status = 'revoked' WHERE id = ? AND status = 'unused'";
+    $params = [$voucherId];
+    if ($businessId !== null) {
+        $sql .= ' AND business_id = ?';
+        $params[] = $businessId;
+    }
+    $statement = $db->prepare($sql);
+    $statement->execute($params);
     return $statement->rowCount() === 1;
 }
 
-function flowfi_voucher_revoke_batch(PDO $db, int $batchId): int
+function flowfi_voucher_revoke_batch(PDO $db, int $batchId, ?int $businessId = null): int
 {
-    $statement = $db->prepare("UPDATE vouchers SET status = 'revoked' WHERE batch_id = ? AND status = 'unused'");
-    $statement->execute([$batchId]);
+    $sql = "UPDATE vouchers SET status = 'revoked' WHERE batch_id = ? AND status = 'unused'";
+    $params = [$batchId];
+    if ($businessId !== null) {
+        $sql .= ' AND business_id = ?';
+        $params[] = $businessId;
+    }
+    $statement = $db->prepare($sql);
+    $statement->execute($params);
     return $statement->rowCount();
 }
 
@@ -130,7 +152,7 @@ function flowfi_voucher_revoke_batch(PDO $db, int $batchId): int
  *
  * Returns ['ok' => bool, 'error' => string, ...details].
  */
-function flowfi_voucher_redeem(PDO $db, string $code, string $email, string $deviceMac = '', string $ip = ''): array
+function flowfi_voucher_redeem(PDO $db, string $code, string $email, string $deviceMac = '', string $ip = '', int $scopeBusinessId = 0): array
 {
     $normalized = flowfi_voucher_normalize($code);
     $email = strtolower(trim($email));
@@ -148,7 +170,8 @@ function flowfi_voucher_redeem(PDO $db, string $code, string $email, string $dev
     $db->beginTransaction();
     try {
         $statement = $db->prepare(
-            'SELECT v.*, p.name AS package_name, p.duration_minutes, p.data_limit_mb, p.speed_down_kbps, p.speed_up_kbps
+            'SELECT v.*, p.name AS package_name, p.duration_minutes, p.data_limit_mb, p.speed_down_kbps, p.speed_up_kbps,
+                    COALESCE(v.business_id, p.business_id) AS effective_business_id
              FROM vouchers v JOIN packages p ON p.id = v.package_id
              WHERE v.code = ? FOR UPDATE'
         );
@@ -157,6 +180,11 @@ function flowfi_voucher_redeem(PDO $db, string $code, string $email, string $dev
         if (!$voucher) {
             $db->rollBack();
             return ['ok' => false, 'error' => 'That voucher code was not found. Check the code and try again.'];
+        }
+        $businessId = (int)($voucher['effective_business_id'] ?? 0);
+        if ($scopeBusinessId > 0 && $businessId > 0 && $businessId !== $scopeBusinessId) {
+            $db->rollBack();
+            return ['ok' => false, 'error' => 'That voucher code is not valid for this venue. Check the code and try again.'];
         }
         if ($voucher['status'] === 'redeemed') {
             $db->rollBack();
@@ -178,10 +206,11 @@ function flowfi_voucher_redeem(PDO $db, string $code, string $email, string $dev
         $reference = 'FF-' . strtoupper(bin2hex(random_bytes(12)));
         $insertOrder = $db->prepare(
             "INSERT INTO payment_orders
-               (reference, package_id, buyer_email, amount_kobo, gateway, gateway_reference, device_mac, status, fulfillment_status, paid_at)
-             VALUES (?, ?, ?, 0, 'voucher', ?, ?, 'paid', 'pending', UTC_TIMESTAMP())"
+               (business_id, reference, package_id, buyer_email, amount_kobo, gateway, gateway_reference, device_mac, status, fulfillment_status, paid_at)
+             VALUES (?, ?, ?, ?, 0, 'voucher', ?, ?, 'paid', 'pending', UTC_TIMESTAMP())"
         );
         $insertOrder->execute([
+            $businessId > 0 ? $businessId : null,
             $reference,
             (int)$voucher['package_id'],
             $email,
@@ -192,8 +221,8 @@ function flowfi_voucher_redeem(PDO $db, string $code, string $email, string $dev
 
         $subscription = $db->prepare(
             "INSERT INTO subscriptions
-               (payment_order_id, package_id, customer_email, starts_at, ends_at, data_limit_bytes)
-             SELECT o.id, o.package_id, o.buyer_email, UTC_TIMESTAMP(),
+               (business_id, payment_order_id, package_id, customer_email, starts_at, ends_at, data_limit_bytes)
+             SELECT o.business_id, o.id, o.package_id, o.buyer_email, UTC_TIMESTAMP(),
                     DATE_ADD(UTC_TIMESTAMP(), INTERVAL p.duration_minutes MINUTE),
                     CASE WHEN p.data_limit_mb IS NULL THEN NULL ELSE p.data_limit_mb * 1048576 END
              FROM payment_orders o
@@ -227,9 +256,11 @@ function flowfi_voucher_redeem(PDO $db, string $code, string $email, string $dev
 
         if ($deviceMac !== '') {
             $claim = $db->prepare(
-                'SELECT id, router_id FROM devices WHERE mac_address = ? AND (subscriber_email IS NULL OR subscriber_email = ?) FOR UPDATE'
+                'SELECT id, router_id FROM devices
+                 WHERE mac_address = ? AND business_id = ? AND (subscriber_email IS NULL OR subscriber_email = ?)
+                 FOR UPDATE'
             );
-            $claim->execute([$deviceMac, $email]);
+            $claim->execute([$deviceMac, $businessId, $email]);
             foreach ($claim->fetchAll() as $device) {
                 $db->prepare(
                     "UPDATE devices SET subscriber_email = ?, access_state = 'unblock_pending', block_reason = NULL WHERE id = ?"
@@ -240,16 +271,17 @@ function flowfi_voucher_redeem(PDO $db, string $code, string $email, string $dev
 
         $devices = $db->prepare(
             "SELECT id, router_id FROM devices
-             WHERE subscriber_email = ? AND access_state IN ('blocked', 'block_pending')
+             WHERE subscriber_email = ? AND business_id = ? AND access_state IN ('blocked', 'block_pending')
              FOR UPDATE"
         );
-        $devices->execute([$email]);
+        $devices->execute([$email, $businessId]);
         foreach ($devices->fetchAll() as $device) {
             $db->prepare("UPDATE devices SET access_state = 'unblock_pending' WHERE id = ?")->execute([(int)$device['id']]);
             $queueUnblock((int)$device['id'], (string)$device['router_id']);
         }
 
         $db->commit();
+        flowfi_set_runtime_business_id($businessId > 0 ? $businessId : null);
 
         $endsStmt = $db->prepare('SELECT ends_at FROM subscriptions WHERE payment_order_id = ? LIMIT 1');
         $endsStmt->execute([$orderId]);

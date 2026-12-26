@@ -156,5 +156,43 @@ check('label crypto', flowfi_gateway_label('blockpayne_crypto') === 'Crypto');
 check('label voucher', flowfi_gateway_label('voucher') === 'Voucher');
 check('label long', flowfi_gateway_label('voucher', 'yes') === 'Voucher');
 
+// ---- tenancy helpers -----------------------------------------------------------
+check('slugify cleans punctuation', flowfi_slugify('  My Cafe & Lounge!  ') === 'my-cafe-lounge');
+check('slugify fallback on empty', flowfi_slugify('', 'venue') === 'venue');
+check('slugify trims hyphens', flowfi_slugify('---hello---') === 'hello');
+
+check('role_can owner has structure', flowfi_role_can('owner', 'manage_structure'));
+check('role_can manager lacks structure', !flowfi_role_can('manager', 'manage_structure'));
+check('role_can manager has plans', flowfi_role_can('manager', 'manage_plans'));
+check('role_can support lacks plans', !flowfi_role_can('support', 'manage_plans'));
+check('role_can support has orders', flowfi_role_can('support', 'view_orders'));
+check('role_can unknown role rejected', !flowfi_role_can('unknown', 'dashboard'));
+
+check('admin_is_super truthy', flowfi_admin_is_super(['is_super' => 1]));
+check('admin_is_super zero false', !flowfi_admin_is_super(['is_super' => 0]));
+check('admin_is_super missing false', !flowfi_admin_is_super([]));
+
+check('admin_can super bypasses role', flowfi_admin_can(['is_super' => 1, 'business_role' => 'support'], 'manage_structure'));
+check('admin_can non-super respects role', !flowfi_admin_can(['is_super' => 0, 'business_role' => 'support'], 'manage_structure'));
+check('admin_can owner role granted', flowfi_admin_can(['is_super' => 0, 'business_role' => 'owner'], 'manage_structure'));
+
+check('portal_path root default omits b', flowfi_portal_path('/', [], 'default') === '/');
+check('portal_path root null omits b', flowfi_portal_path('/', [], null) === '/');
+check('portal_path root slug appends b', flowfi_portal_path('/', [], 'cafe') === '/?b=cafe');
+check(
+    'portal_path with query appends b',
+    flowfi_portal_path('/redeem.php', ['mac' => 'aa:bb:cc:dd:ee:ff'], 'cafe') === '/redeem.php?mac=aa%3Abb%3Acc%3Add%3Aee%3Aff&b=cafe'
+);
+
+$portalUrlDefault = flowfi_portal_url('AA:BB:CC:DD:EE:FF', 'default');
+check('portal_url default omits b', !str_contains($portalUrlDefault, 'b=default') && str_contains($portalUrlDefault, 'mac=AA%3ABB%3ACC%3ADD%3AEE%3AFF'));
+$portalUrlCafe = flowfi_portal_url('AA:BB:CC:DD:EE:FF', 'cafe');
+check('portal_url tenant keeps b', str_contains($portalUrlCafe, 'b=cafe') && str_contains($portalUrlCafe, 'mac=AA%3ABB%3ACC%3ADD%3AEE%3AFF'));
+
+flowfi_set_runtime_business_id(42);
+check('runtime business id set', flowfi_runtime_business_id() === 42);
+flowfi_set_runtime_business_id(null);
+check('runtime business id cleared', flowfi_runtime_business_id() === null);
+
 echo "Passed: {$passed}, Failed: {$failed}\n";
 exit($failed === 0 ? 0 : 1);

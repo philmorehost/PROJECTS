@@ -25,7 +25,17 @@ if ($code === '' || $email === '') {
 
 try {
     $db = flowfi_db();
-    $result = flowfi_voucher_redeem($db, $code, $email, $deviceMac, flowfi_client_ip());
+    $businessSlug = isset($data['business']) && is_string($data['business']) ? strtolower(trim($data['business'])) : '';
+    if ($businessSlug !== '') {
+        $business = flowfi_find_business_by_slug($db, $businessSlug);
+        if ($business === null) {
+            flowfi_json(['error' => 'That venue is no longer available. Scan the venue QR code again.'], 404);
+        }
+    } else {
+        $business = flowfi_portal_business($db, '');
+    }
+    flowfi_set_runtime_business_id((int)$business['id']);
+    $result = flowfi_voucher_redeem($db, $code, $email, $deviceMac, flowfi_client_ip(), (int)$business['id']);
     if (!$result['ok']) {
         flowfi_json(['error' => $result['error']], 422);
     }

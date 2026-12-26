@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const FLOWFI_SCHEMA_VERSION = 3;
+const FLOWFI_SCHEMA_VERSION = 4;
 
 function flowfi_column_exists(PDO $db, string $table, string $column): bool
 {
@@ -137,6 +137,217 @@ function flowfi_create_voucher_tables(PDO $db): void
     }
 }
 
+function flowfi_maybe_add_index(PDO $db, string $table, string $indexName, string $sql): void
+{
+    $check = $db->prepare(
+        'SELECT COUNT(*) FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?'
+    );
+    $check->execute([$table, $indexName]);
+    if ((int)$check->fetchColumn() === 0) {
+        $db->exec($sql);
+    }
+}
+
+function flowfi_create_tenancy_tables(PDO $db): void
+{
+    $statements = [
+        "CREATE TABLE IF NOT EXISTS businesses (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            name VARCHAR(100) NOT NULL,
+            slug VARCHAR(64) NOT NULL,
+            status ENUM('active', 'suspended') NOT NULL DEFAULT 'active',
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_businesses_slug (slug)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS branches (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            business_id BIGINT UNSIGNED NOT NULL,
+            name VARCHAR(100) NOT NULL,
+            slug VARCHAR(64) NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_branches_business_slug (business_id, slug),
+            CONSTRAINT fk_branches_business FOREIGN KEY (business_id) REFERENCES businesses (id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS locations (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            business_id BIGINT UNSIGNED NOT NULL,
+            branch_id BIGINT UNSIGNED NOT NULL,
+            name VARCHAR(100) NOT NULL,
+            address VARCHAR(255) NOT NULL DEFAULT '',
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_locations_business_branch (business_id, branch_id),
+            CONSTRAINT fk_locations_business FOREIGN KEY (business_id) REFERENCES businesses (id),
+            CONSTRAINT fk_locations_branch FOREIGN KEY (branch_id) REFERENCES branches (id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS gateways (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            business_id BIGINT UNSIGNED NOT NULL,
+            branch_id BIGINT UNSIGNED DEFAULT NULL,
+            location_id BIGINT UNSIGNED DEFAULT NULL,
+            name VARCHAR(100) NOT NULL,
+            router_id VARCHAR(64) DEFAULT NULL,
+            vendor VARCHAR(40) NOT NULL DEFAULT '',
+            is_active TINYINT(1) NOT NULL DEFAULT 1,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_gateways_router_id (router_id),
+            KEY idx_gateways_business (business_id, is_active),
+            KEY idx_gateways_branch (branch_id),
+            CONSTRAINT fk_gateways_business FOREIGN KEY (business_id) REFERENCES businesses (id),
+            CONSTRAINT fk_gateways_branch FOREIGN KEY (branch_id) REFERENCES branches (id),
+            CONSTRAINT fk_gateways_location FOREIGN KEY (location_id) REFERENCES locations (id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS admin_businesses (
+            admin_id BIGINT UNSIGNED NOT NULL,
+            business_id BIGINT UNSIGNED NOT NULL,
+            role ENUM('owner', 'manager', 'support') NOT NULL DEFAULT 'support',
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (admin_id, business_id),
+            KEY idx_admin_businesses_business (business_id, role),
+            CONSTRAINT fk_admin_businesses_admin FOREIGN KEY (admin_id) REFERENCES admins (id) ON DELETE CASCADE,
+            CONSTRAINT fk_admin_businesses_business FOREIGN KEY (business_id) REFERENCES businesses (id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS business_settings (
+            business_id BIGINT UNSIGNED NOT NULL,
+            setting_key VARCHAR(64) NOT NULL,
+            setting_value TEXT NOT NULL,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (business_id, setting_key),
+            CONSTRAINT fk_business_settings_business FOREIGN KEY (business_id) REFERENCES businesses (id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    ];
+    foreach ($statements as $sql) {
+        $db->exec($sql);
+    }
+}
+
+/**
+ * Adds multi-tenant ownership (business/branch/location/gateway) and moves every existing
+ * row into a default business so single-venue installs keep working unchanged.
+ */
+function flowfi_migrate_tenancy(PDO $db): void
+{
+    flowfi_create_tenancy_tables($db);
+    flowfi_maybe_add_column($db, 'admins', 'is_super', 'TINYINT(1) NOT NULL DEFAULT 0');
+    $db->exec('UPDATE admins SET is_super = 1');
+
+    $columns = [
+        ['packages', 'business_id'],
+        ['payment_orders', 'business_id'],
+        ['payment_orders', 'gateway_id'],
+        ['subscriptions', 'business_id'],
+        ['subscriptions', 'gateway_id'],
+        ['devices', 'business_id'],
+        ['devices', 'gateway_id'],
+        ['voucher_batches', 'business_id'],
+        ['voucher_batches', 'gateway_id'],
+        ['vouchers', 'business_id'],
+        ['vouchers', 'gateway_id'],
+        ['admin_audit', 'business_id'],
+        ['router_events', 'business_id'],
+        ['router_events', 'gateway_id'],
+        ['router_actions', 'business_id'],
+        ['router_actions', 'gateway_id'],
+        ['email_queue', 'business_id'],
+    ];
+    foreach ($columns as [$table, $column]) {
+        flowfi_maybe_add_column($db, $table, $column, 'BIGINT UNSIGNED DEFAULT NULL');
+    }
+
+    $indexes = [
+        ['packages', 'idx_packages_business', 'ALTER TABLE packages ADD KEY idx_packages_business (business_id, is_active, sort_order)'],
+        ['payment_orders', 'idx_payment_orders_business', 'ALTER TABLE payment_orders ADD KEY idx_payment_orders_business (business_id, created_at)'],
+        ['payment_orders', 'idx_payment_orders_business_status', 'ALTER TABLE payment_orders ADD KEY idx_payment_orders_business_status (business_id, status)'],
+        ['subscriptions', 'idx_subscriptions_business', 'ALTER TABLE subscriptions ADD KEY idx_subscriptions_business (business_id, customer_email, status, ends_at)'],
+        ['devices', 'idx_devices_business', 'ALTER TABLE devices ADD KEY idx_devices_business (business_id, gateway_id)'],
+        ['devices', 'idx_devices_business_subscriber', 'ALTER TABLE devices ADD KEY idx_devices_business_subscriber (business_id, subscriber_email)'],
+        ['voucher_batches', 'idx_voucher_batches_business', 'ALTER TABLE voucher_batches ADD KEY idx_voucher_batches_business (business_id, created_at)'],
+        ['vouchers', 'idx_vouchers_business', 'ALTER TABLE vouchers ADD KEY idx_vouchers_business (business_id, status)'],
+        ['admin_audit', 'idx_admin_audit_business', 'ALTER TABLE admin_audit ADD KEY idx_admin_audit_business (business_id, created_at)'],
+        ['router_events', 'idx_router_events_business', 'ALTER TABLE router_events ADD KEY idx_router_events_business (business_id, received_at)'],
+        ['router_actions', 'idx_router_actions_business', 'ALTER TABLE router_actions ADD KEY idx_router_actions_business (business_id, status, id)'],
+        ['email_queue', 'idx_email_queue_business', 'ALTER TABLE email_queue ADD KEY idx_email_queue_business (business_id)'],
+    ];
+    foreach ($indexes as [$table, $indexName, $sql]) {
+        flowfi_maybe_add_index($db, $table, $indexName, $sql);
+    }
+
+    $businessId = flowfi_ensure_default_tenant($db);
+
+    $routerIds = $db->query(
+        "SELECT DISTINCT router_id FROM (
+            SELECT router_id FROM devices
+            UNION SELECT router_id FROM router_events
+            UNION SELECT router_id FROM router_actions
+         ) routers WHERE router_id IS NOT NULL AND router_id <> '' ORDER BY router_id"
+    )->fetchAll(PDO::FETCH_COLUMN);
+
+    $mainGateway = $db->prepare("SELECT id FROM gateways WHERE business_id = ? AND router_id IS NULL ORDER BY id LIMIT 1");
+    $mainGateway->execute([$businessId]);
+    $mainGatewayId = (int)($mainGateway->fetchColumn() ?: 0);
+
+    if (count($routerIds) === 1 && $mainGatewayId > 0) {
+        $routerId = substr((string)$routerIds[0], 0, 64);
+        $db->prepare('UPDATE gateways SET router_id = ?, name = ? WHERE id = ? AND router_id IS NULL')
+            ->execute([$routerId, substr('Gateway ' . $routerId, 0, 100), $mainGatewayId]);
+    } elseif ($routerIds !== []) {
+        $branch = $db->prepare('SELECT id FROM branches WHERE business_id = ? ORDER BY id LIMIT 1');
+        $branch->execute([$businessId]);
+        $branchId = (int)($branch->fetchColumn() ?: 0) ?: null;
+        $locationId = null;
+        if ($branchId !== null) {
+            $location = $db->prepare('SELECT id FROM locations WHERE business_id = ? AND branch_id = ? ORDER BY id LIMIT 1');
+            $location->execute([$businessId, $branchId]);
+            $locationId = (int)($location->fetchColumn() ?: 0) ?: null;
+        }
+        $insert = $db->prepare(
+            "INSERT INTO gateways (business_id, branch_id, location_id, name, router_id, vendor, is_active)
+             SELECT ?, ?, ?, ?, ?, '', 1
+             WHERE NOT EXISTS (SELECT 1 FROM gateways WHERE router_id = ?)"
+        );
+        foreach ($routerIds as $routerId) {
+            $routerId = substr((string)$routerId, 0, 64);
+            $insert->execute([$businessId, $branchId, $locationId, substr('Gateway ' . $routerId, 0, 100), $routerId, $routerId]);
+        }
+    }
+
+    $db->prepare("INSERT IGNORE INTO admin_businesses (admin_id, business_id, role) SELECT id, ?, 'owner' FROM admins")
+        ->execute([$businessId]);
+
+    $db->prepare('UPDATE packages SET business_id = ? WHERE business_id IS NULL')->execute([$businessId]);
+    $db->prepare('UPDATE payment_orders SET business_id = ? WHERE business_id IS NULL')->execute([$businessId]);
+    $db->prepare('UPDATE voucher_batches SET business_id = ? WHERE business_id IS NULL')->execute([$businessId]);
+    $db->prepare('UPDATE admin_audit SET business_id = ? WHERE business_id IS NULL')->execute([$businessId]);
+    $db->prepare('UPDATE devices SET business_id = ? WHERE business_id IS NULL')->execute([$businessId]);
+    $db->exec('UPDATE vouchers v JOIN voucher_batches b ON b.id = v.batch_id
+               SET v.business_id = COALESCE(v.business_id, b.business_id) WHERE v.business_id IS NULL');
+    $db->exec('UPDATE subscriptions s JOIN payment_orders o ON o.id = s.payment_order_id
+               SET s.business_id = COALESCE(s.business_id, o.business_id) WHERE s.business_id IS NULL');
+    $db->exec('UPDATE devices d JOIN gateways g ON g.router_id = d.router_id
+               SET d.business_id = g.business_id, d.gateway_id = g.id
+               WHERE d.gateway_id IS NULL OR d.business_id IS NULL');
+    $db->exec('UPDATE payment_orders o JOIN devices d ON d.mac_address = o.device_mac AND d.business_id = o.business_id
+               SET o.gateway_id = d.gateway_id WHERE o.gateway_id IS NULL');
+    $db->exec('UPDATE subscriptions s JOIN payment_orders o ON o.id = s.payment_order_id
+               SET s.gateway_id = o.gateway_id, s.business_id = COALESCE(s.business_id, o.business_id)
+               WHERE s.gateway_id IS NULL OR s.business_id IS NULL');
+    $db->exec('UPDATE router_events e JOIN gateways g ON g.router_id = e.router_id
+               SET e.business_id = g.business_id, e.gateway_id = g.id
+               WHERE e.business_id IS NULL OR e.gateway_id IS NULL');
+    $db->exec('UPDATE router_actions a JOIN gateways g ON g.router_id = a.router_id
+               SET a.business_id = g.business_id, a.gateway_id = g.id
+               WHERE a.business_id IS NULL OR a.gateway_id IS NULL');
+    $db->prepare('UPDATE email_queue SET business_id = ? WHERE business_id IS NULL')->execute([$businessId]);
+}
+
 /**
  * Applies pending schema upgrades for already-installed sites.
  * Fresh installs get the current shape from database/schema.sql and are stamped by the installer.
@@ -219,6 +430,10 @@ function flowfi_run_migrations(PDO $db): void
             }
 
             flowfi_create_voucher_tables($db);
+        }
+
+        if ($version < 4) {
+            flowfi_migrate_tenancy($db);
         }
 
         flowfi_save_settings($db, ['schema_version' => (string)FLOWFI_SCHEMA_VERSION]);

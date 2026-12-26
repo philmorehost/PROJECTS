@@ -11,6 +11,25 @@ if ($installation['state'] !== 'installed') {
 }
 flowfi_start_session();
 
+$businessSlug = 'default';
+$portalParams = [];
+$portalMac = is_string($_GET['mac'] ?? null) ? strtoupper(str_replace('-', ':', trim((string)$_GET['mac']))) : '';
+if (preg_match('/^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/', $portalMac)) {
+    $portalParams['mac'] = $portalMac;
+}
+try {
+    $business = flowfi_portal_business_or_404(flowfi_db());
+    $businessSlug = (string)$business['slug'];
+} catch (Throwable $exception) {
+    error_log('FlowFi redeem page business resolution failed: ' . $exception->getMessage());
+}
+$portalHome = flowfi_portal_path('/', $portalParams, $businessSlug);
+$aboutHref = flowfi_portal_path('/about.php', $portalParams, $businessSlug);
+$termsHref = flowfi_portal_path('/terms.php', $portalParams, $businessSlug);
+$privacyHref = flowfi_portal_path('/privacy.php', $portalParams, $businessSlug);
+$contactHref = flowfi_portal_path('/contact.php', $portalParams, $businessSlug);
+$plansHref = $portalHome . '#plans';
+
 $csrfToken = (string)($_SESSION['flowfi_csrf'] ?? '');
 if ($csrfToken === '') {
     $csrfToken = bin2hex(random_bytes(32));
@@ -34,15 +53,14 @@ $hotspotName = flowfi_hotspot_name();
 <body>
 <header class="site-header">
     <nav class="nav-shell" aria-label="Main navigation">
-        <a class="brand" href="/" aria-label="<?= flowfi_h($hotspotName) ?> home">
+        <a class="brand" href="<?= flowfi_h($portalHome) ?>" aria-label="<?= flowfi_h($hotspotName) ?> home">
             <img src="/assets/images/flowfi-mark.svg" width="38" height="38" alt="">
             <span class="brand-name"><?= flowfi_h($hotspotName) ?></span>
         </a>
         <div class="nav-links">
-            <a href="/#how-it-works">How it works</a>
-            <a href="/#plans">Plans</a>
+            <a href="<?= flowfi_h($plansHref) ?>">Plans</a>
         </div>
-        <a class="nav-cta" href="/#plans">Get connected <span aria-hidden="true">↗</span></a>
+        <a class="nav-cta" href="<?= flowfi_h($plansHref) ?>">Get connected <span aria-hidden="true">↗</span></a>
     </nav>
 </header>
 <main class="status-page page-shell">
@@ -63,17 +81,17 @@ $hotspotName = flowfi_hotspot_name();
             <button class="button button-dark redeem-submit" id="redeem-submit" type="submit">Redeem voucher <span aria-hidden="true">→</span></button>
         </form>
 
-        <p class="status-hint">No voucher? <a href="/#plans">Choose a plan and pay</a> instead.</p>
+        <p class="status-hint">No voucher? <a href="<?= flowfi_h($plansHref) ?>">Choose a plan and pay</a> instead.</p>
     </section>
 </main>
 <footer class="site-footer">
     <div class="page-shell footer-inner">
-        <a class="brand footer-brand" href="/" aria-label="<?= flowfi_h($hotspotName) ?> home"><img src="/assets/images/flowfi-mark.svg" width="34" height="34" alt=""><span class="brand-name"><?= flowfi_h($hotspotName) ?></span></a>
+        <a class="brand footer-brand" href="<?= flowfi_h($portalHome) ?>" aria-label="<?= flowfi_h($hotspotName) ?> home"><img src="/assets/images/flowfi-mark.svg" width="34" height="34" alt=""><span class="brand-name"><?= flowfi_h($hotspotName) ?></span></a>
         <nav class="footer-links" aria-label="Legal and information">
-            <a href="/about.php">About</a>
-            <a href="/terms.php">Terms</a>
-            <a href="/privacy.php">Privacy</a>
-            <a href="/contact.php">Contact</a>
+            <a href="<?= flowfi_h($aboutHref) ?>">About</a>
+            <a href="<?= flowfi_h($termsHref) ?>">Terms</a>
+            <a href="<?= flowfi_h($privacyHref) ?>">Privacy</a>
+            <a href="<?= flowfi_h($contactHref) ?>">Contact</a>
         </nav>
         <span>© <?= date('Y') ?> <?= flowfi_h($hotspotName) ?></span>
     </div>
@@ -81,6 +99,7 @@ $hotspotName = flowfi_hotspot_name();
 <script nonce="<?= flowfi_h($nonce) ?>">
     window.FLOWFI = {
         csrfToken: <?= json_encode($csrfToken, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+        businessSlug: <?= json_encode($businessSlug === 'default' ? '' : $businessSlug, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
         mode: 'redeem'
     };
 </script>

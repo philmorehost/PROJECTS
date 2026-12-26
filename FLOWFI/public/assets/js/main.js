@@ -121,7 +121,8 @@
         return result;
     };
 
-    const statusPageUrl = (reference) => '/payment.php?ref=' + encodeURIComponent(reference);
+    const businessSlug = (window.FLOWFI && typeof window.FLOWFI.businessSlug === 'string') ? window.FLOWFI.businessSlug : '';
+    const statusPageUrl = (reference) => '/payment.php?ref=' + encodeURIComponent(reference) + (businessSlug ? '&b=' + encodeURIComponent(businessSlug) : '');
 
     const finishCheckout = (message, linkReference) => {
         showMessage(statusMessage, message);
@@ -290,6 +291,7 @@
                 gateway,
                 idempotency_key: activeIdempotencyKey,
                 device_mac: deviceMac || undefined,
+                business: businessSlug || undefined,
             });
             activeOrder = order;
             activeReference = order.reference;

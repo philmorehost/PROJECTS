@@ -7,6 +7,7 @@
     const submitBtn = document.getElementById('redeem-submit');
     const macParam = (new URLSearchParams(window.location.search).get('mac') || '').trim();
     const deviceMac = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(macParam) ? macParam : '';
+    const businessSlug = (window.FLOWFI && typeof window.FLOWFI.businessSlug === 'string') ? window.FLOWFI.businessSlug : '';
     let busy = false;
 
     const show = (el, text) => { el.textContent = text; el.hidden = false; };
@@ -34,7 +35,8 @@
                     csrf_token: window.FLOWFI.csrfToken,
                     code: codeInput.value,
                     email: emailInput.value.trim(),
-                    device_mac: deviceMac || undefined
+                    device_mac: deviceMac || undefined,
+                    business: businessSlug || undefined
                 })
             });
             const result = await response.json().catch(() => ({}));
@@ -49,7 +51,7 @@
             const until = ends && !isNaN(ends) ? ' until ' + ends.toLocaleString() : '';
             show(statusEl, 'Voucher accepted — ' + result.package_name + ' is active' + until + '. You can stay on this page or reconnect to the WiFi.');
             form.hidden = true;
-            window.setTimeout(() => { window.location.href = '/payment.php?ref=' + encodeURIComponent(result.reference); }, 2500);
+            window.setTimeout(() => { window.location.href = '/payment.php?ref=' + encodeURIComponent(result.reference) + (businessSlug ? '&b=' + encodeURIComponent(businessSlug) : ''); }, 2500);
         } catch (err) {
             statusEl.hidden = true;
             show(errorEl, 'Could not reach the server. Check your connection and try again.');

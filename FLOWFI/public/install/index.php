@@ -207,6 +207,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !($httpsRequired && !flowfi
                             'INSERT INTO admins (email, password_hash) VALUES (?, ?)'
                         );
                         $insertAdmin->execute([$emailInput, password_hash($password, PASSWORD_DEFAULT)]);
+                        $adminId = (int)$db->lastInsertId();
+                        $db->prepare('UPDATE admins SET is_super = 1 WHERE id = ?')->execute([$adminId]);
+                        $businessName = trim((string)flowfi_env('FLOWFI_HOTSPOT_NAME', ''));
+                        if ($businessName === '') {
+                            $businessName = 'FlowFi';
+                        }
+                        $businessId = flowfi_ensure_default_tenant($db, $businessName);
+                        if ($businessName !== 'FlowFi') {
+                            // Schema seed uses a placeholder name; align the starter business with the configured hotspot name.
+                            $db->prepare("UPDATE businesses SET name = ? WHERE id = ? AND slug = 'default' AND name = 'FlowFi'")
+                                ->execute([substr($businessName, 0, 100), $businessId]);
+                            $db->prepare("UPDATE business_settings SET setting_value = ? WHERE business_id = ? AND setting_key = 'site_title' AND setting_value = 'FlowFi'")
+                                ->execute([substr($businessName, 0, 60), $businessId]);
+                        }
+                        $db->prepare("INSERT INTO admin_businesses (admin_id, business_id, role) VALUES (?, ?, 'owner') ON DUPLICATE KEY UPDATE role = 'owner'")
+                            ->execute([$adminId, $businessId]);
                         flowfi_save_settings($db, [
                             'installation_complete' => '1',
                             'license_domain' => $licenseDomain,

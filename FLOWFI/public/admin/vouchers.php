@@ -12,6 +12,8 @@ header("Content-Security-Policy: default-src 'self'; style-src 'self'; script-sr
 header('Referrer-Policy: no-referrer');
 
 $hotspotName = flowfi_hotspot_name();
+flowfi_admin_guard($admin, 'manage_vouchers');
+$businessId = (int)$admin['business_id'];
 $db = flowfi_db();
 $csrf = flowfi_admin_csrf_token();
 $errors = [];
@@ -54,7 +56,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     $form['name'],
                     $form['note'],
                     (int)$admin['id'],
-                    (string)$admin['email']
+                    (string)$admin['email'],
+                    $businessId
                 );
                 flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'voucher_batch_create',
                     'Batch #' . $result['batch_id'] . ' — ' . $result['created'] . ' × ' . $result['package_name']);
@@ -72,7 +75,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
     } elseif ($action === 'revoke') {
         $voucherId = (int)($_POST['voucher_id'] ?? 0);
-        if (flowfi_voucher_revoke($db, $voucherId)) {
+        if (flowfi_voucher_revoke($db, $voucherId, $businessId)) {
             flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'voucher_revoke', 'Voucher #' . $voucherId);
             $_SESSION['flowfi_admin_flash'] = 'Voucher revoked.';
         }
@@ -81,7 +84,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         exit;
     } elseif ($action === 'revoke_batch') {
         $batchId = (int)($_POST['batch_id'] ?? 0);
-        $count = flowfi_voucher_revoke_batch($db, $batchId);
+        $batchOwner = $db->prepare('SELECT id FROM voucher_batches WHERE id = ? AND business_id = ? LIMIT 1');
+        $batchOwner->execute([$batchId, $businessId]);
+        $count = $batchOwner->fetchColumn() !== false ? flowfi_voucher_revoke_batch($db, $batchId, $businessId) : 0;
         flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'voucher_batch_revoke', 'Batch #' . $batchId . ' — ' . $count . ' revoked');
         $_SESSION['flowfi_admin_flash'] = $count . ' unused voucher(s) revoked.';
         header('Location: /admin/vouchers.php?batch=' . $batchId);
@@ -96,7 +101,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 $flash = (string)($_SESSION['flowfi_admin_flash'] ?? '');
 unset($_SESSION['flowfi_admin_flash']);
 
-$packages = $db->query('SELECT id, name, price_kobo, duration_minutes, data_limit_mb FROM packages ORDER BY sort_order, id')->fetchAll();
+$packagesStatement = $db->prepare('SELECT id, name, price_kobo, duration_minutes, data_limit_mb FROM packages WHERE business_id = ? ORDER BY sort_order, id');
+$packagesStatement->execute([$businessId]);
+$packages = $packagesStatement->fetchAll();
 
 $batchId = (int)($_GET['batch'] ?? 0);
 $batch = null;
@@ -104,18 +111,19 @@ $vouchers = [];
 if ($batchId > 0) {
     $statement = $db->prepare(
         'SELECT b.*, p.name AS package_name, p.duration_minutes
-         FROM voucher_batches b JOIN packages p ON p.id = b.package_id WHERE b.id = ? LIMIT 1'
+         FROM voucher_batches b JOIN packages p ON p.id = b.package_id
+         WHERE b.id = ? AND b.business_id = ? LIMIT 1'
     );
-    $statement->execute([$batchId]);
+    $statement->execute([$batchId, $businessId]);
     $batch = $statement->fetch() ?: null;
     if ($batch) {
-        $list = $db->prepare('SELECT * FROM vouchers WHERE batch_id = ? ORDER BY id ASC');
-        $list->execute([$batchId]);
+        $list = $db->prepare('SELECT * FROM vouchers WHERE batch_id = ? AND business_id = ? ORDER BY id ASC');
+        $list->execute([$batchId, $businessId]);
         $vouchers = $list->fetchAll();
     }
 }
 
-$batches = $db->query(
+$batchesStatement = $db->prepare(
     "SELECT b.*, p.name AS package_name,
             SUM(v.status = 'unused') AS unused_count,
             SUM(v.status = 'redeemed') AS redeemed_count,
@@ -123,9 +131,18 @@ $batches = $db->query(
      FROM voucher_batches b
      JOIN packages p ON p.id = b.package_id
      LEFT JOIN vouchers v ON v.batch_id = b.id
+     WHERE b.business_id = ?
      GROUP BY b.id
      ORDER BY b.id DESC LIMIT 100"
-)->fetchAll();
+);
+$batchesStatement->execute([$businessId]);
+$batches = $batchesStatement->fetchAll();
+
+$redeemUrl = rtrim((string)flowfi_public_base_url(), '/') . '/redeem.php';
+$businessSlug = (string)($admin['business']['slug'] ?? '');
+if ($businessSlug !== '' && $businessSlug !== 'default') {
+    $redeemUrl .= '?b=' . rawurlencode($businessSlug);
+}
 ?>
 <!doctype html>
 <html lang="en">
@@ -224,7 +241,7 @@ $batches = $db->query(
                     </form>
                 </div>
             </div>
-            <p class="admin-hint">Plan: <?= flowfi_h((string)$batch['package_name']) ?> · <?= flowfi_h(flowfi_duration_label((int)$batch['duration_minutes'])) ?><?= $batch['expires_at'] ? ' · expires ' . flowfi_h((string)$batch['expires_at']) . ' UTC' : '' ?>. Give each guest one code and the address <strong><?= flowfi_h(rtrim((string)flowfi_env('APP_BASE_URL', ''), '/')) ?>/redeem.php</strong>.</p>
+            <p class="admin-hint">Plan: <?= flowfi_h((string)$batch['package_name']) ?> · <?= flowfi_h(flowfi_duration_label((int)$batch['duration_minutes'])) ?><?= $batch['expires_at'] ? ' · expires ' . flowfi_h((string)$batch['expires_at']) . ' UTC' : '' ?>. Give each guest one code and the address <strong><?= flowfi_h($redeemUrl) ?></strong>.</p>
             <div class="voucher-grid">
                 <?php foreach ($vouchers as $v): ?>
                     <div class="voucher-card voucher-<?= flowfi_h((string)$v['status']) ?>">

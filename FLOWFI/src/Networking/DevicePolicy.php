@@ -7,22 +7,26 @@ const FLOWFI_FREE_WINDOW_BYTES = 1073741824;
  * The subscription currently in force for a subscriber email, with its
  * package's speed profile. Includes quota counters for data-limited plans.
  */
-function flowfi_active_subscription(PDO $db, ?string $email): ?array
+function flowfi_active_subscription(PDO $db, ?string $email, ?int $businessId = null): ?array
 {
     if ($email === null || $email === '') {
         return null;
     }
 
-    $statement = $db->prepare(
-        "SELECT s.id, s.package_id, s.starts_at, s.ends_at, s.data_limit_bytes, s.data_used_bytes,
-                p.name AS package_name, p.speed_down_kbps, p.speed_up_kbps
-         FROM subscriptions s
-         JOIN packages p ON p.id = s.package_id
-         WHERE s.customer_email = ? AND s.status = 'active'
-           AND s.starts_at <= UTC_TIMESTAMP() AND s.ends_at > UTC_TIMESTAMP()
-         ORDER BY s.ends_at DESC LIMIT 1"
-    );
-    $statement->execute([$email]);
+    $sql = "SELECT s.id, s.business_id, s.package_id, s.starts_at, s.ends_at, s.data_limit_bytes, s.data_used_bytes,
+                   p.name AS package_name, p.speed_down_kbps, p.speed_up_kbps
+            FROM subscriptions s
+            JOIN packages p ON p.id = s.package_id
+            WHERE s.customer_email = ? AND s.status = 'active'
+              AND s.starts_at <= UTC_TIMESTAMP() AND s.ends_at > UTC_TIMESTAMP()";
+    $params = [$email];
+    if ($businessId !== null) {
+        $sql .= ' AND s.business_id = ?';
+        $params[] = $businessId;
+    }
+    $sql .= ' ORDER BY s.ends_at DESC LIMIT 1';
+    $statement = $db->prepare($sql);
+    $statement->execute($params);
     $subscription = $statement->fetch();
     return $subscription ?: null;
 }
@@ -75,11 +79,22 @@ function flowfi_queue_router_action(PDO $db, string $routerId, int $deviceId, st
         return; // equivalent action already waiting for the adapter
     }
 
+    $businessId = null;
+    $gatewayId = null;
+    try {
+        $gateway = flowfi_resolve_gateway($db, $routerId);
+        if ($gateway) {
+            $businessId = (int)$gateway['business_id'];
+            $gatewayId = (int)$gateway['id'];
+        }
+    } catch (Throwable) {
+    }
+
     $statement = $db->prepare(
-        'INSERT INTO router_actions (router_id, device_id, action, payload, status)
-         VALUES (?, ?, ?, ?, \'pending\')'
+        'INSERT INTO router_actions (business_id, gateway_id, router_id, device_id, action, payload, status)
+         VALUES (?, ?, ?, ?, ?, ?, \'pending\')'
     );
-    $statement->execute([$routerId, $deviceId, $action, $payloadJson]);
+    $statement->execute([$businessId, $gatewayId, $routerId, $deviceId, $action, $payloadJson]);
 }
 
 /**
@@ -88,7 +103,8 @@ function flowfi_queue_router_action(PDO $db, string $routerId, int $deviceId, st
  */
 function flowfi_device_policy_snapshot(PDO $db, array $device): array
 {
-    $subscription = flowfi_active_subscription($db, $device['subscriber_email'] ?? null);
+    $businessId = isset($device['business_id']) && $device['business_id'] !== null ? (int)$device['business_id'] : null;
+    $subscription = flowfi_active_subscription($db, $device['subscriber_email'] ?? null, $businessId);
     $usageStatement = $db->prepare(
         'SELECT COALESCE(SUM(bytes_used), 0) AS bytes_used,
                 COALESCE(SUM(bytes_used), 0) >= ? AS limit_reached

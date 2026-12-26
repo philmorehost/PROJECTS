@@ -36,13 +36,34 @@ if (!$packageId || !$email || !in_array($gateway, ['payhub_ngn', 'blockpayne_cry
 
 try {
     $db = flowfi_db();
+    $businessSlug = isset($data['business']) && is_string($data['business']) ? strtolower(trim($data['business'])) : '';
+    if ($businessSlug !== '') {
+        $business = flowfi_find_business_by_slug($db, $businessSlug);
+        if ($business === null) {
+            flowfi_json(['error' => 'That venue is no longer available. Scan the venue QR code again.'], 404);
+        }
+    } else {
+        $business = flowfi_portal_business($db, '');
+    }
+    $businessId = (int)$business['id'];
+    flowfi_set_runtime_business_id($businessId);
+
     $statement = $db->prepare(
-        'SELECT id, name, price_kobo, duration_minutes FROM packages WHERE id = ? AND is_active = 1 LIMIT 1'
+        'SELECT id, business_id, name, price_kobo, duration_minutes FROM packages
+         WHERE id = ? AND is_active = 1 AND business_id = ? LIMIT 1'
     );
-    $statement->execute([$packageId]);
+    $statement->execute([$packageId, $businessId]);
     $package = $statement->fetch();
     if (!$package) {
         flowfi_json(['error' => 'That plan is no longer available. Refresh and choose another plan.'], 404);
+    }
+
+    $gatewayId = null;
+    if ($deviceMac !== '') {
+        $deviceLookup = $db->prepare('SELECT gateway_id FROM devices WHERE mac_address = ? AND business_id = ? LIMIT 1');
+        $deviceLookup->execute([$deviceMac, $businessId]);
+        $deviceGateway = $deviceLookup->fetchColumn();
+        $gatewayId = $deviceGateway === false || $deviceGateway === null ? null : (int)$deviceGateway;
     }
 
     if ($gateway === 'payhub_ngn' && (
@@ -70,22 +91,22 @@ try {
     if ($idempotencyKey !== '') {
         $lookup = $db->prepare(
             "SELECT * FROM payment_orders
-             WHERE idempotency_key = ? AND package_id = ? AND buyer_email = ? AND gateway = ?
+             WHERE idempotency_key = ? AND package_id = ? AND buyer_email = ? AND gateway = ? AND business_id = ?
                AND status NOT IN ('failed', 'expired', 'refunded')
                AND created_at > (UTC_TIMESTAMP() - INTERVAL 15 MINUTE)
              ORDER BY id DESC LIMIT 1"
         );
-        $lookup->execute([$idempotencyKey, $packageId, $email, $gateway]);
+        $lookup->execute([$idempotencyKey, $packageId, $email, $gateway, $businessId]);
         $existing = $lookup->fetch() ?: null;
     }
     if (!$existing) {
         $recent = $db->prepare(
             "SELECT * FROM payment_orders
-             WHERE package_id = ? AND buyer_email = ? AND gateway = ? AND status = 'pending'
+             WHERE package_id = ? AND buyer_email = ? AND gateway = ? AND business_id = ? AND status = 'pending'
                AND created_at > (UTC_TIMESTAMP() - INTERVAL 30 SECOND)
              ORDER BY id DESC LIMIT 1"
         );
-        $recent->execute([$packageId, $email, $gateway]);
+        $recent->execute([$packageId, $email, $gateway, $businessId]);
         $existing = $recent->fetch() ?: null;
     }
 
@@ -114,10 +135,12 @@ try {
         $reference = 'FF-' . strtoupper(bin2hex(random_bytes(12)));
         $ttlMinutes = $gateway === 'payhub_ngn' ? 45 : 35;
         $insert = $db->prepare(
-            'INSERT INTO payment_orders (reference, package_id, buyer_email, amount_kobo, gateway, idempotency_key, device_mac, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE))'
+            'INSERT INTO payment_orders (business_id, gateway_id, reference, package_id, buyer_email, amount_kobo, gateway, idempotency_key, device_mac, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE))'
         );
         $insert->execute([
+            $businessId,
+            $gatewayId,
             $reference,
             $packageId,
             $email,

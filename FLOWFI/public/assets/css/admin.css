@@ -4,6 +4,8 @@
 .admin-nav form { margin: 0; }
 .admin-logout { padding: 9px 13px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: #fff; cursor: pointer; font: inherit; font-size: 11px; font-weight: 750; }
 .admin-logout:hover { border-color: #c9c4fa; color: #5046ad; background: #f8f7ff; }
+.admin-business-switcher { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.admin-business-switcher select { height: 34px; max-width: 180px; padding: 0 8px; border: 1px solid #dfdeea; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 11px; font-weight: 700; }
 .admin-back-link { flex: 0 0 auto; color: #656578; font-size: 12px; font-weight: 700; }
 .admin-back-link span { padding-left: 6px; color: var(--purple); }
 .admin-guide { max-width: 900px; padding-block: 54px 84px; }
@@ -131,6 +133,13 @@
 .admin-form .button { margin-top: 12px; justify-self: start; }
 .admin-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .admin-form-row > div { display: grid; gap: 8px; }
+.admin-form-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid #f0eff5; }
+.admin-form-inline label { margin-top: 0; white-space: nowrap; }
+.admin-form-inline input[type="text"], .admin-form-inline select { width: auto; flex: 1 1 160px; height: 38px; }
+.admin-form-inline .button { margin-top: 0; min-height: 38px; }
+.inline-form-row { display: flex; align-items: center; gap: 6px; margin: 0; }
+.inline-form-row select { height: 32px; padding: 0 8px; border: 1px solid #dfdeea; border-radius: 7px; background: #fff; font: inherit; font-size: 11px; }
+.admin-table td .badge { margin-left: 4px; }
 .admin-check { display: flex !important; align-items: center; gap: 8px; font-weight: 600 !important; }
 .admin-hint { margin: 4px 0 0; color: #818092; font-size: 11px; line-height: 1.65; }
 .check-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 18px; margin: 0; padding: 0; list-style: none; }
@@ -156,6 +165,7 @@
     .admin-nav { flex-wrap: wrap; padding-block: 10px; }
 }
 @media (max-width: 600px) {
+    .admin-business-switcher select { max-width: 130px; }
     .kpi-grid { grid-template-columns: 1fr; }
     .admin-form-row { grid-template-columns: 1fr; }
     .check-list { grid-template-columns: 1fr; }

@@ -13,6 +13,24 @@ if ($installation['state'] !== 'installed') {
 flowfi_start_session();
 
 $hotspotName = flowfi_hotspot_name();
+$businessSlug = 'default';
+$business = null;
+try {
+    $business = flowfi_portal_business_or_404(flowfi_db());
+    $businessSlug = (string)$business['slug'];
+    $hotspotName = flowfi_hotspot_name((int)$business['id']);
+} catch (FlowFiLicenseException $exception) {
+    error_log('FlowFi payment page license check failed: ' . $exception->getMessage());
+} catch (Throwable $exception) {
+    error_log('FlowFi payment page business resolution failed: ' . $exception->getMessage());
+}
+$portalHome = flowfi_portal_path('/', [], $businessSlug);
+$plansHref = $portalHome . '#plans';
+$aboutHref = flowfi_portal_path('/about.php', [], $businessSlug);
+$termsHref = flowfi_portal_path('/terms.php', [], $businessSlug);
+$privacyHref = flowfi_portal_path('/privacy.php', [], $businessSlug);
+$contactHref = flowfi_portal_path('/contact.php', [], $businessSlug);
+
 $reference = trim((string)($_GET['ref'] ?? ''));
 $order = null;
 $package = null;
@@ -30,6 +48,10 @@ if (preg_match('/^FF-[A-F0-9]{24}$/', $reference)) {
         $statement->execute([$reference]);
         $order = $statement->fetch() ?: null;
         if ($order) {
+            if ((int)($order['business_id'] ?? 0) > 0) {
+                flowfi_set_runtime_business_id((int)$order['business_id']);
+                $hotspotName = flowfi_hotspot_name((int)$order['business_id']);
+            }
             $status = (string)$order['status'];
             if (in_array($status, ['pending', 'verification_required'], true)) {
                 try {
@@ -89,12 +111,12 @@ $refresh = $isWaiting ? 10 : 0;
 <body>
 <header class="site-header">
     <nav class="nav-shell" aria-label="Main navigation">
-        <a class="brand" href="/" aria-label="<?= flowfi_h($hotspotName) ?> home">
+        <a class="brand" href="<?= flowfi_h($portalHome) ?>" aria-label="<?= flowfi_h($hotspotName) ?> home">
             <img src="/assets/images/flowfi-mark.svg" width="38" height="38" alt="">
             <span class="brand-name"><?= flowfi_h($hotspotName) ?></span>
         </a>
-        <div class="nav-links"><a href="/#plans">Plans</a><a href="/#how-it-works">How it works</a></div>
-        <a class="nav-cta" href="/#plans">Get connected <span aria-hidden="true">↗</span></a>
+        <div class="nav-links"><a href="<?= flowfi_h($plansHref) ?>">Plans</a><a href="<?= flowfi_h($portalHome) ?>#how-it-works">How it works</a></div>
+        <a class="nav-cta" href="<?= flowfi_h($plansHref) ?>">Get connected <span aria-hidden="true">↗</span></a>
     </nav>
 </header>
 <main class="status-page page-shell">
@@ -112,20 +134,20 @@ $refresh = $isWaiting ? 10 : 0;
             </dl>
         <?php endif; ?>
         <div class="status-actions">
-            <a class="button button-dark" href="/#plans">Back to plans <span aria-hidden="true">→</span></a>
-            <?php if ($isWaiting): ?><a class="text-link" href="/payment.php?ref=<?= flowfi_h(rawurlencode($reference)) ?>">Check now <span aria-hidden="true">↻</span></a><?php endif; ?>
+            <a class="button button-dark" href="<?= flowfi_h($plansHref) ?>">Back to plans <span aria-hidden="true">→</span></a>
+            <?php if ($isWaiting): ?><a class="text-link" href="<?= flowfi_h(flowfi_portal_path('/payment.php', ['ref' => $reference], $businessSlug)) ?>">Check now <span aria-hidden="true">↻</span></a><?php endif; ?>
         </div>
         <?php if ($isWaiting): ?><p class="status-hint">Keep this page open — it refreshes every <?= $refresh ?> seconds while we wait for the provider.</p><?php endif; ?>
     </section>
 </main>
 <footer class="site-footer">
     <div class="page-shell footer-inner">
-        <a class="brand footer-brand" href="/" aria-label="<?= flowfi_h($hotspotName) ?> home"><img src="/assets/images/flowfi-mark.svg" width="34" height="34" alt=""><span class="brand-name"><?= flowfi_h($hotspotName) ?></span></a>
+        <a class="brand footer-brand" href="<?= flowfi_h($portalHome) ?>" aria-label="<?= flowfi_h($hotspotName) ?> home"><img src="/assets/images/flowfi-mark.svg" width="34" height="34" alt=""><span class="brand-name"><?= flowfi_h($hotspotName) ?></span></a>
         <nav class="footer-links" aria-label="Legal">
-            <a href="/about.php">About</a>
-            <a href="/terms.php">Terms</a>
-            <a href="/privacy.php">Privacy</a>
-            <a href="/contact.php">Contact</a>
+            <a href="<?= flowfi_h($aboutHref) ?>">About</a>
+            <a href="<?= flowfi_h($termsHref) ?>">Terms</a>
+            <a href="<?= flowfi_h($privacyHref) ?>">Privacy</a>
+            <a href="<?= flowfi_h($contactHref) ?>">Contact</a>
         </nav>
         <span>© <?= date('Y') ?> <?= flowfi_h($hotspotName) ?></span>
     </div>

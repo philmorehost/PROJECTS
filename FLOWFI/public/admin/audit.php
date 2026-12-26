@@ -12,20 +12,32 @@ header("Content-Security-Policy: default-src 'self'; style-src 'self'; script-sr
 header('Referrer-Policy: no-referrer');
 
 $hotspotName = flowfi_hotspot_name();
+flowfi_admin_guard($admin, 'view_audit');
+$businessId = (int)$admin['business_id'];
 $db = flowfi_db();
 $page = max(1, (int)($_GET['page'] ?? 1));
 $perPage = 50;
-$total = (int)$db->query('SELECT COUNT(*) FROM admin_audit')->fetchColumn();
+$countStatement = $db->prepare('SELECT COUNT(*) FROM admin_audit WHERE business_id = ?');
+$countStatement->execute([$businessId]);
+$total = (int)$countStatement->fetchColumn();
 $pages = max(1, (int)ceil($total / $perPage));
 $page = min($page, $pages);
 $offset = ($page - 1) * $perPage;
-$rows = $db->query(
-    "SELECT admin_email, action, details, ip_address, created_at FROM admin_audit ORDER BY id DESC LIMIT $perPage OFFSET $offset"
-)->fetchAll();
+$rowsStatement = $db->prepare(
+    "SELECT admin_email, action, details, ip_address, created_at FROM admin_audit
+     WHERE business_id = ? ORDER BY id DESC LIMIT $perPage OFFSET $offset"
+);
+$rowsStatement->execute([$businessId]);
+$rows = $rowsStatement->fetchAll();
 
-$webhookEvents = $db->query(
-    "SELECT gateway, event_type, reference, signature_valid, created_at FROM payment_events ORDER BY id DESC LIMIT 40"
-)->fetchAll();
+$eventsStatement = $db->prepare(
+    "SELECT e.gateway, e.event_type, e.reference, e.signature_valid, e.created_at
+     FROM payment_events e
+     WHERE EXISTS (SELECT 1 FROM payment_orders o WHERE o.reference = e.reference AND o.business_id = ?)
+     ORDER BY e.id DESC LIMIT 40"
+);
+$eventsStatement->execute([$businessId]);
+$webhookEvents = $eventsStatement->fetchAll();
 ?>
 <!doctype html>
 <html lang="en">

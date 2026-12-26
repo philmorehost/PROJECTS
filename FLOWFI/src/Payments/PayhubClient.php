@@ -71,7 +71,7 @@ function flowfi_create_crypto_invoice(array $order): array
         'fiat_currency' => 'NGN',
         'currency' => 'AUTO',
         'order_id' => $order['reference'],
-        'title' => 'FlowFi ' . $order['package_name'],
+        'title' => flowfi_hotspot_name() . ' ' . $order['package_name'],
         'buyer_email' => $order['buyer_email'],
         'callback_url' => $base . '/api/webhooks/blockpayne.php',
         'redirect_url' => $base . '/payment.php?ref=' . rawurlencode((string)$order['reference']),
@@ -205,7 +205,7 @@ function flowfi_mark_order_paid(PDO $db, int $orderId, string $gatewayReference)
     $db->beginTransaction();
     try {
         $orderStatement = $db->prepare(
-            'SELECT o.status, o.buyer_email, o.amount_kobo, o.reference, o.gateway, o.paid_at, o.device_mac, p.duration_minutes, p.name AS package_name, p.speed_down_kbps, p.speed_up_kbps
+            'SELECT o.status, o.business_id, o.buyer_email, o.amount_kobo, o.reference, o.gateway, o.paid_at, o.device_mac, p.duration_minutes, p.name AS package_name, p.speed_down_kbps, p.speed_up_kbps
              FROM payment_orders o
              JOIN packages p ON p.id = o.package_id
              WHERE o.id = ? FOR UPDATE'
@@ -219,6 +219,8 @@ function flowfi_mark_order_paid(PDO $db, int $orderId, string $gatewayReference)
             $db->commit();
             return;
         }
+        $orderBusinessId = (int)($order['business_id'] ?? 0);
+        flowfi_set_runtime_business_id($orderBusinessId > 0 ? $orderBusinessId : null);
 
         $paid = $db->prepare(
             "UPDATE payment_orders
@@ -234,8 +236,8 @@ function flowfi_mark_order_paid(PDO $db, int $orderId, string $gatewayReference)
 
         $subscription = $db->prepare(
             "INSERT INTO subscriptions
-               (payment_order_id, package_id, customer_email, starts_at, ends_at, data_limit_bytes)
-             SELECT o.id, o.package_id, o.buyer_email, UTC_TIMESTAMP(),
+               (business_id, payment_order_id, package_id, customer_email, starts_at, ends_at, data_limit_bytes)
+             SELECT o.business_id, o.id, o.package_id, o.buyer_email, UTC_TIMESTAMP(),
                     DATE_ADD(UTC_TIMESTAMP(), INTERVAL p.duration_minutes MINUTE),
                     CASE WHEN p.data_limit_mb IS NULL THEN NULL ELSE p.data_limit_mb * 1048576 END
              FROM payment_orders o
@@ -260,9 +262,9 @@ function flowfi_mark_order_paid(PDO $db, int $orderId, string $gatewayReference)
         // the buyer's email so the plan applies to the device that was actually blocked.
         if (!empty($order['device_mac'])) {
             $claim = $db->prepare(
-                'SELECT id, router_id FROM devices WHERE mac_address = ? AND (subscriber_email IS NULL OR subscriber_email = ?) FOR UPDATE'
+                'SELECT id, router_id FROM devices WHERE mac_address = ? AND business_id = ? AND (subscriber_email IS NULL OR subscriber_email = ?) FOR UPDATE'
             );
-            $claim->execute([$order['device_mac'], $order['buyer_email']]);
+            $claim->execute([$order['device_mac'], $orderBusinessId, $order['buyer_email']]);
             foreach ($claim->fetchAll() as $claimed) {
                 $db->prepare(
                     "UPDATE devices SET subscriber_email = ?, access_state = 'unblock_pending', block_reason = NULL WHERE id = ?"
@@ -273,10 +275,10 @@ function flowfi_mark_order_paid(PDO $db, int $orderId, string $gatewayReference)
 
         $devices = $db->prepare(
             "SELECT id, router_id FROM devices
-             WHERE subscriber_email = ? AND access_state IN ('blocked', 'block_pending')
+             WHERE subscriber_email = ? AND business_id = ? AND access_state IN ('blocked', 'block_pending')
              FOR UPDATE"
         );
-        $devices->execute([$order['buyer_email']]);
+        $devices->execute([$order['buyer_email'], $orderBusinessId]);
         foreach ($devices->fetchAll() as $device) {
             $updateDevice = $db->prepare(
                 "UPDATE devices SET access_state = 'unblock_pending' WHERE id = ?"

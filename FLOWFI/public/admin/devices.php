@@ -13,6 +13,8 @@ header("Content-Security-Policy: default-src 'self'; style-src 'self'; script-sr
 header('Referrer-Policy: no-referrer');
 
 $hotspotName = flowfi_hotspot_name();
+flowfi_admin_guard($admin, 'manage_devices');
+$businessId = (int)$admin['business_id'];
 $db = flowfi_db();
 $csrf = flowfi_admin_csrf_token();
 
@@ -24,13 +26,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
     $action = (string)($_POST['action'] ?? '');
     $deviceId = (int)($_POST['device_id'] ?? 0);
-    $deviceStmt = $db->prepare('SELECT * FROM devices WHERE id = ? LIMIT 1');
-    $deviceStmt->execute([$deviceId]);
+    $deviceStmt = $db->prepare('SELECT * FROM devices WHERE id = ? AND business_id = ? LIMIT 1');
+    $deviceStmt->execute([$deviceId, $businessId]);
     $device = $deviceStmt->fetch();
     if ($device && in_array($action, ['block', 'unblock'], true)) {
         $pendingState = $action === 'block' ? 'block_pending' : 'unblock_pending';
-        $db->prepare('UPDATE devices SET access_state = ?, block_reason = ? WHERE id = ?')
-           ->execute([$pendingState, $action === 'block' ? 'admin_block' : null, $deviceId]);
+        $db->prepare('UPDATE devices SET access_state = ?, block_reason = ? WHERE id = ? AND business_id = ?')
+           ->execute([$pendingState, $action === 'block' ? 'admin_block' : null, $deviceId, $businessId]);
         flowfi_queue_router_action($db, (string)$device['router_id'], $deviceId, $action);
         flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'device_' . $action, (string)$device['mac_address'] . ' @ ' . (string)$device['router_id']);
         $_SESSION['flowfi_admin_flash'] = ucfirst($action) . ' queued for ' . $device['mac_address'] . '. The router adapter will apply it on its next poll.';
@@ -42,19 +44,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 $flash = (string)($_SESSION['flowfi_admin_flash'] ?? '');
 unset($_SESSION['flowfi_admin_flash']);
 
-$devices = $db->query(
+$devicesStatement = $db->prepare(
     "SELECT d.*,
             (SELECT COUNT(*) FROM router_actions ra WHERE ra.device_id = d.id AND ra.status = 'pending') AS pending_actions,
             (SELECT COALESCE(SUM(du.bytes_used), 0) FROM device_usage du
               WHERE du.device_id = d.id AND du.observed_at >= (UTC_TIMESTAMP() - INTERVAL 1 HOUR)) AS bytes_last_hour,
             (SELECT s.ends_at FROM subscriptions s
-              WHERE s.customer_email = d.subscriber_email AND s.status = 'active'
+              WHERE s.customer_email = d.subscriber_email AND s.business_id = d.business_id AND s.status = 'active'
                 AND s.starts_at <= UTC_TIMESTAMP() AND s.ends_at > UTC_TIMESTAMP()
               ORDER BY s.ends_at DESC LIMIT 1) AS subscription_ends_at
      FROM devices d
+     WHERE d.business_id = ?
      ORDER BY d.last_seen_at DESC, d.id DESC
      LIMIT 300"
-)->fetchAll();
+);
+$devicesStatement->execute([$businessId]);
+$devices = $devicesStatement->fetchAll();
 
 function flowfi_admin_bytes(int $bytes): string
 {

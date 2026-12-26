@@ -13,6 +13,9 @@ header("Content-Security-Policy: default-src 'self'; style-src 'self'; script-sr
 header('Referrer-Policy: no-referrer');
 
 $hotspotName = flowfi_hotspot_name();
+flowfi_admin_guard($admin, 'view_orders');
+$businessId = (int)$admin['business_id'];
+$canManageOrders = flowfi_admin_can($admin, 'manage_orders');
 $db = flowfi_db();
 $csrf = flowfi_admin_csrf_token();
 
@@ -22,12 +25,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         http_response_code(419);
         exit('Your session expired. Refresh and try again.');
     }
+    if (!$canManageOrders) {
+        flowfi_admin_forbid();
+    }
     $action = (string)($_POST['action'] ?? '');
     $orderId = (int)($_POST['order_id'] ?? 0);
 
     if ($action === 'verify' && $orderId > 0) {
-        $statement = $db->prepare('SELECT * FROM payment_orders WHERE id = ? LIMIT 1');
-        $statement->execute([$orderId]);
+        $statement = $db->prepare('SELECT * FROM payment_orders WHERE id = ? AND business_id = ? LIMIT 1');
+        $statement->execute([$orderId, $businessId]);
         $order = $statement->fetch();
         if ($order) {
             try {
@@ -45,13 +51,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $reason = 'Refunded by admin';
         }
         try {
-            $statement = $db->prepare('SELECT reference FROM payment_orders WHERE id = ? LIMIT 1');
-            $statement->execute([$orderId]);
+            $statement = $db->prepare('SELECT reference FROM payment_orders WHERE id = ? AND business_id = ? LIMIT 1');
+            $statement->execute([$orderId, $businessId]);
             $reference = (string)($statement->fetchColumn() ?: '');
-            if (flowfi_refund_order($db, $orderId, $reason, (int)$admin['id'])) {
+            if ($reference !== '' && flowfi_refund_order($db, $orderId, $reason, (int)$admin['id'])) {
                 flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'order_refund', $reference . ' — ' . $reason);
                 $_SESSION['flowfi_admin_flash'] = 'Order ' . $reference . ' marked refunded and its subscription cancelled.';
-            } else {
+            } elseif ($reference !== '') {
                 $_SESSION['flowfi_admin_flash'] = 'Only paid orders can be marked refunded.';
             }
         } catch (Throwable $exception) {
@@ -74,8 +80,8 @@ $page = max(1, (int)($_GET['page'] ?? 1));
 $perPage = 30;
 
 $validStatuses = ['pending', 'paid', 'failed', 'verification_required', 'expired', 'refunded'];
-$where = [];
-$params = [];
+$where = ['o.business_id = ?'];
+$params = [$businessId];
 if (in_array($statusFilter, $validStatuses, true)) {
     $where[] = 'o.status = ?';
     $params[] = $statusFilter;
@@ -205,7 +211,7 @@ function flowfi_admin_order_badge(string $status): string
                             </td>
                             <td><?= flowfi_h((string)$order['created_at']) ?></td>
                             <td class="actions-cell">
-                                <?php if (in_array($status, ['pending', 'verification_required'], true)): ?>
+                                <?php if ($canManageOrders && in_array($status, ['pending', 'verification_required'], true)): ?>
                                     <form method="post" action="/admin/orders.php">
                                         <input type="hidden" name="csrf_token" value="<?= flowfi_h($csrf) ?>">
                                         <input type="hidden" name="action" value="verify">
@@ -214,7 +220,7 @@ function flowfi_admin_order_badge(string $status): string
                                         <button class="link-button" type="submit">Verify now</button>
                                     </form>
                                 <?php endif; ?>
-                                <?php if ($status === 'paid'): ?>
+                                <?php if ($canManageOrders && $status === 'paid'): ?>
                                     <form method="post" action="/admin/orders.php" class="refund-form">
                                         <input type="hidden" name="csrf_token" value="<?= flowfi_h($csrf) ?>">
                                         <input type="hidden" name="action" value="refund">

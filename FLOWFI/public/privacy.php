@@ -7,6 +7,7 @@ flowfi_require_installed();
 flowfi_public_headers();
 require_once __DIR__ . '/_public.php';
 
+flowfi_public_business();
 $hotspotName = flowfi_hotspot_name();
 flowfi_public_page_start('Privacy Policy', 'How ' . $hotspotName . ' guest WiFi handles your email address, payment records, and device data.');
 ?>
