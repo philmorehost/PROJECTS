@@ -136,7 +136,67 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && $pageError === null) {
                 <input id="admin-password" name="password" type="password" required maxlength="1024" autocomplete="current-password">
                 <button class="button button-dark installer-submit" type="submit" <?= $pageError !== null ? 'disabled' : '' ?>>Sign in <span aria-hidden="true">→</span></button>
             </form>
+            <p class="installer-forgot-password">
+                <a href="?reset=1" class="installer-forgot-link">Forgot password?</a>
+            </p>
         </section>
     </main>
+    <?php
+    // Password reset request flow
+    if (isset($_GET['reset']) && $_GET['reset'] === '1' && $pageError === null) {
+        flowfi_start_session();
+        $resetEmail = is_string($_POST['reset_email'] ?? null) ? trim((string)$_POST['reset_email']) : '';
+        if ($resetEmail !== '') {
+            if (!filter_var($resetEmail, FILTER_VALIDATE_EMAIL) || strlen($resetEmail) > 254) {
+                $error = 'Enter a valid email address.';
+            } else {
+                try {
+                    $db = flowfi_db();
+                    $statement = $db->prepare('SELECT id, email, password_hash, is_super FROM admins WHERE email = ? LIMIT 1');
+                    $statement->execute([$resetEmail]);
+                    $admin = $statement->fetch();
+                    if ($admin) {
+                        // Generate a temporary 16-character password
+                        $tempPassword = substr(str_shuffle('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'), 0, 16);
+                        $db->prepare('UPDATE admins SET password_hash = ? WHERE id = ?')
+                           ->execute([password_hash($tempPassword, PASSWORD_DEFAULT), (int)$admin['id']]);
+                        flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'admin_password_reset', 'Temporary password generated');
+                        // Show the temp password (one-time only, then clear)
+                        $tempPasswordShown = true;
+                        // Clear it from session after display
+                        unset($_SESSION['flowfi_temp_password']);
+                    } else {
+                        $error = 'No admin account found with that email address.';
+                    }
+                } catch (Throwable $exception) {
+                    error_log('FlowFi password reset failed: ' . $exception->getMessage());
+                    $error = 'The password reset could not be processed. Try again.';
+                }
+            }
+        }
+        ?>
+        <div class="installer-reset-form">
+            <h2>Reset password</h2>
+            <p>Enter the email address associated with your admin account. A temporary password will be generated and displayed.</p>
+            <?php if ($error !== null): ?><div class="installer-alert installer-alert-error" role="alert"><?= flowfi_h($error) ?></div><?php endif; ?>
+            <?php if (isset($tempPasswordShown) && $tempPasswordShown): ?>
+                <div class="installer-alert installer-alert-success" role="status">
+                    A temporary password has been generated for <strong><?= flowfi_h($resetEmail) ?></strong>.
+                    <p>Temporary password: <code><?= flowfi_h($tempPassword) ?></code></p>
+                    <p>Sign in with this password and then change it in <code>/admin/settings.php</code>.</p>
+                    <p>This password will not be shown again. If you lose it, use the reset form again.</p>
+                </div>
+            <?php endif; ?>
+            <form method="post" action="?reset=1" class="installer-form">
+                <input type="hidden" name="csrf_token" value="<?= flowfi_h($csrfToken) ?>">
+                <label for="reset-email">Email address</label>
+                <input id="reset-email" name="reset_email" type="email" required maxlength="254" value="<?= flowfi_h($resetEmail) ?>" autocomplete="username">
+                <button class="button button-dark" type="submit">Send temporary password</button>
+            </form>
+            <p><a href="/admin/login.php">Back to sign in</a></p>
+        </div>
+        <?php
+    }
+    ?>
 </body>
 </html>
