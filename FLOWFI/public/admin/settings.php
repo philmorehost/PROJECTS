@@ -139,12 +139,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
     } elseif ($action === 'save_brand') {
         $title = trim((string)($_POST['site_title'] ?? ''));
+        $whatsapp = trim((string)($_POST['whatsapp_phone'] ?? ''));
         if ($title === '' || flowfi_strlen($title) > 60) {
             $errors[] = 'Enter a venue name between 1 and 60 characters.';
+        } elseif ($whatsapp !== '' && !preg_match('/^\+?[0-9\s-]{7,20}$/', $whatsapp)) {
+            $errors[] = 'Enter a valid phone number for WhatsApp.';
         } else {
-            flowfi_business_save_settings($db, $businessId, ['site_title' => $title]);
-            flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'settings_brand', 'Site title: ' . $title, $businessId);
-            $_SESSION['flowfi_admin_flash'] = 'Venue name saved.';
+            flowfi_business_save_settings($db, $businessId, ['site_title' => $title, 'whatsapp_phone' => $whatsapp]);
+            flowfi_admin_audit($db, (int)$admin['id'], (string)$admin['email'], 'settings_brand', 'Site title: ' . $title . ', WhatsApp: ' . $whatsapp, $businessId);
+            $_SESSION['flowfi_admin_flash'] = 'Venue branding saved.';
             header('Location: /admin/settings.php');
             exit;
         }
