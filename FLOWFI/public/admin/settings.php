@@ -25,6 +25,7 @@ $siteTitle = flowfi_business_setting($db, $businessId, 'site_title');
 if ($siteTitle === null || trim($siteTitle) === '') {
     $siteTitle = $businessName !== '' ? $businessName : flowfi_hotspot_name();
 }
+$whatsappPhone = (string)flowfi_business_setting($db, $businessId, 'whatsapp_phone');
 $integrationSecrets = [
     'PAYHUB_NGN_PUBLIC_KEY' => 'Payhub merchant public key',
     'PAYHUB_NGN_SECRET_KEY' => 'Payhub merchant secret key',
@@ -220,14 +221,16 @@ $blockpayneWebhookUrl = $webhookBase !== '' ? $webhookBase . '/api/webhooks/bloc
 
     <div class="admin-grid-2">
         <div class="admin-panel">
-            <div class="admin-panel-head"><h2>Venue name</h2></div>
+            <div class="admin-panel-head"><h2>Venue branding</h2></div>
             <form method="post" action="/admin/settings.php" class="admin-form">
                 <input type="hidden" name="csrf_token" value="<?= flowfi_h($csrf) ?>">
                 <input type="hidden" name="action" value="save_brand">
                 <label for="s-title">Name shown to guests</label>
                 <input id="s-title" name="site_title" type="text" maxlength="60" required value="<?= flowfi_h($siteTitle) ?>">
-                <p class="admin-hint">Shown to guests of <strong><?= flowfi_h($businessName) ?></strong><?= $businessSlug !== '' && $businessSlug !== 'default' ? ' (portal <code>/?b=' . flowfi_h($businessSlug) . '</code>)' : '' ?> and used in its emails.</p>
-                <button class="button button-dark" type="submit">Save name</button>
+                <label for="s-whatsapp">WhatsApp number</label>
+                <input id="s-whatsapp" name="whatsapp_phone" type="text" maxlength="20" value="<?= flowfi_h($whatsappPhone) ?>" placeholder="+1234567890">
+                <p class="admin-hint">Venue name shown to guests of <strong><?= flowfi_h($businessName) ?></strong><?= $businessSlug !== '' && $businessSlug !== 'default' ? ' (portal <code>/?b=' . flowfi_h($businessSlug) . '</code>)' : '' ?>. The WhatsApp number appears on the Contact page.</p>
+                <button class="button button-dark" type="submit">Save branding</button>
             </form>
         </div>
 
